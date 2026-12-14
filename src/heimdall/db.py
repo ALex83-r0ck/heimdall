@@ -34,6 +34,17 @@ CREATE TABLE IF NOT EXISTS transcript_cursor (
     context_tokens BIGINT NOT NULL DEFAULT 0,
     updated TIMESTAMP NOT NULL
 );
+CREATE TABLE IF NOT EXISTS booked_messages (
+    message_id VARCHAR PRIMARY KEY,
+    request_id VARCHAR,
+    session VARCHAR NOT NULL,
+    sidechain BOOLEAN NOT NULL DEFAULT FALSE,
+    input BIGINT NOT NULL DEFAULT 0,
+    output BIGINT NOT NULL DEFAULT 0,
+    cache_read BIGINT NOT NULL DEFAULT 0,
+    cache_write BIGINT NOT NULL DEFAULT 0,
+    booked TIMESTAMP NOT NULL
+);
 CREATE SEQUENCE IF NOT EXISTS trim_seq;
 CREATE TABLE IF NOT EXISTS trim_events (
     id BIGINT PRIMARY KEY DEFAULT nextval('trim_seq'),

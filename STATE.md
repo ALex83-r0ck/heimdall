@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 5 – Scope freigegeben, Start in neuer Session (siehe `.heimdall/phase5-scope.md`)
+Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1 ✅, nächstes: Paket 2 (`heimdall doctor`)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -51,10 +51,13 @@ Phase 5 – Scope freigegeben, Start in neuer Session (siehe `.heimdall/phase5-s
 - UserPromptSubmit-Hook meldet Rollover (Kontext >60k + Cache kalt >300 s, oder >120k) und Budget ≠ grün
 - Agent/Task-Ausgaben > 1200 Zeichen werden per `updatedToolOutput` auf STATUS/FILES/DELTA/BLOCKER verdichtet (nur bei Text-Content-Blöcken)
 - `heimdall rollover` schreibt `.heimdall/handoff.md` (≤2500 Zeichen); Config unter `[tool.heimdall.budget]` / `[tool.heimdall.cache]`
-- Bekannt: Transcript-Dedup prüft nur die zuletzt gebuchte message.id (seltene Doppelbuchung bei verschachtelten Sidechains möglich)
+- ~~Bekannt: Transcript-Dedup nur letzte message.id~~ → behoben in Phase 5
+
+- Dedup-Tabelle `booked_messages` (Key message.id → requestId → uuid), global über Sessions; Delta-Buchung bei nachträglich wachsender Usage; Cleanup >24 h (nach Buchungszeit)
+- Sub-Agent-Dateien `<session>/subagents/*.jsonl` werden mit eingelesen (eigener Cursor `<session>#<stem>`, immer Sidechain → nur Budget)
 
 ## Nächster Schritt
-Neue Session: `.heimdall/handoff.md` + `.heimdall/phase5-scope.md` lesen, Paket 1 (Transcript-Dedup per message_id-Tabelle) starten.
+Paket 2: `heimdall doctor` [--json] gemäß `.heimdall/phase5-scope.md`.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

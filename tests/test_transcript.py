@@ -105,3 +105,72 @@ def test_rollover_above_hard_limit_even_if_warm() -> None:
 
 def test_small_context_never_rolls_over() -> None:
     assert not evaluate(_ctx(10_000, 9999), NOW, CacheConfig()).rollover
+
+
+def _booked(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
+    rows = con.execute("SELECT message_id, input FROM booked_messages").fetchall()
+    return {mid: int(n) for mid, n in rows}
+
+
+def test_nested_sidechains_and_subagent_files_book_each_message_once(
+    con: duckdb.DuckDBPyConnection, clock: FakeClock, tmp_path: Path
+) -> None:
+    ledger = BudgetLedger(con, clock=clock)
+    main = tmp_path / "sess.jsonl"
+    sub = tmp_path / "sess" / "subagents" / "agent-a.jsonl"
+    sub.parent.mkdir(parents=True)
+    ts = "2026-12-14T11:30:00Z"
+    one = {"input_tokens": 1}
+
+    # Lauf 1: Main-Turn, Sidechain im Main-File, dieselbe Sidechain im Sub-Agent-File
+    _write(main, [_assistant("m1", ts, one), _assistant("s1", ts, one, sidechain=True)])
+    _write(sub, [_assistant("s1", ts, one), _assistant("s2", ts, one)])
+    assert ingest(con, ledger, "sess", main, clock).booked_messages == 3
+
+    # Lauf 2: verschachtelt – s1 erneut (anderer Content-Block), s2 im Main-File gespiegelt,
+    # m1 nach einer Sidechain wiederholt (alter last_id-Check hätte doppelt gebucht)
+    _write(
+        main,
+        [
+            _assistant("s2", ts, one, sidechain=True),
+            _assistant("m1", ts, one),
+            _assistant("m2", ts, one),
+        ],
+    )
+    _write(sub, [_assistant("s1", ts, one), _assistant("s3", ts, one)])
+    assert ingest(con, ledger, "sess", main, clock).booked_messages == 2
+
+    # Lauf 3: nichts Neues
+    assert ingest(con, ledger, "sess", main, clock).booked_messages == 0
+    assert _booked(con) == {"m1": 1, "s1": 1, "s2": 1, "s3": 1, "m2": 1}
+    assert ledger.status().window_tokens == 5
+
+
+def test_usage_growth_books_only_delta(
+    con: duckdb.DuckDBPyConnection, clock: FakeClock, tmp_path: Path
+) -> None:
+    ledger = BudgetLedger(con, clock=clock)
+    path = tmp_path / "t.jsonl"
+    ts = "2026-12-14T11:30:00Z"
+    _write(path, [_assistant("m1", ts, {"output_tokens": 5})])
+    ingest(con, ledger, "s", path, clock)
+    _write(path, [_assistant("m1", ts, {"output_tokens": 12})])
+    assert ingest(con, ledger, "s", path, clock).booked_messages == 0
+    assert ledger.status().window_tokens == 12
+
+
+def test_booked_messages_older_than_24h_are_cleaned(
+    con: duckdb.DuckDBPyConnection, clock: FakeClock, tmp_path: Path
+) -> None:
+    from datetime import timedelta
+
+    ledger = BudgetLedger(con, clock=clock)
+    path = tmp_path / "t.jsonl"
+    _write(path, [_assistant("old", "2026-12-14T11:00:00Z", {"input_tokens": 1})])
+    ingest(con, ledger, "s", path, clock)
+    clock.now += timedelta(hours=23)
+    ingest(con, ledger, "s", path, clock)
+    assert "old" in _booked(con)
+    clock.now += timedelta(hours=2)
+    ingest(con, ledger, "s", path, clock)
+    assert _booked(con) == {}
