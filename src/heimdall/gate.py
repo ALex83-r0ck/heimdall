@@ -7,6 +7,7 @@ from pathlib import Path
 from heimdall.config import GateConfig, TrimConfig
 from heimdall.models import CheckResult, GateResult, GateVerdict
 from heimdall.smart import Compressor
+from heimdall.trim import error_signature
 
 Runner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
 
@@ -49,6 +50,7 @@ def build_gate(
                 ok=False,
                 excerpt=smart.text,
                 signature=smart.digest.normalized_signature if smart.digest else "",
+                det_signature=error_signature(output),
             )
         )
         return GateResult(verdict=GateVerdict.BUILD_FAILED, checks=checks)

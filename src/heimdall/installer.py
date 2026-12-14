@@ -11,7 +11,7 @@ from heimdall.db import connect
 from heimdall.state import BudgetLedger, StateStore
 
 MARK = "heimdall hook "
-FILE_MATCHER = "Bash|Edit|MultiEdit|Write|NotebookEdit"
+FILE_MATCHER = "Bash|Edit|MultiEdit|Write|NotebookEdit|Agent|Task"
 Scope = Literal["local", "project"]
 
 
@@ -34,6 +34,7 @@ def heimdall_hooks(command: str) -> dict[str, list[dict[str, Any]]]:
         "PostToolUse": [{"matcher": FILE_MATCHER, "hooks": [entry("post-tool-use", 30)]}],
         "PostToolUseFailure": [{"hooks": [entry("post-tool-use", 30)]}],
         "Stop": [{"hooks": [entry("stop", 600)]}],
+        "UserPromptSubmit": [{"hooks": [entry("user-prompt-submit", 15)]}],
     }
 
 
@@ -93,7 +94,9 @@ def install(
 
     con = connect(cfg.db_file)  # legt .heimdall/ samt Schema an
     try:
-        state = StateStore(con, cfg.state_path, BudgetLedger(con, cfg.token_budget_5h))
+        state = StateStore(
+            con, cfg.state_path, BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
+        )
         state_path = state.render()
     finally:
         con.close()

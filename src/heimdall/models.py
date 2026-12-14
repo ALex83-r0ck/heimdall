@@ -33,7 +33,8 @@ class _Model(BaseModel):
 class LoopEvent(_Model):
     tool_name: str = Field(min_length=1)
     target: str = ""
-    error_signature: str = ""
+    error_signature: str = ""  # deterministisch, immer aus dem Rohtext
+    semantic_signature: str = ""  # normalized_signature aus Ollama, falls verfügbar
     session: str = ""  # Serien sind pro Claude-Session getrennt
 
 
@@ -47,6 +48,9 @@ class LoopVerdict(_Model):
     hash: str
     streak: int
     threshold: int
+    det_streak: int = 0
+    sem_streak: int = 0
+    matched_by: Literal["deterministic", "semantic", "both"] | None = None
 
 
 # --- State & Budget --------------------------------------------------------
@@ -65,13 +69,22 @@ class Blocker(_Model):
     text: str
 
 
+BudgetLevel = Literal["green", "yellow", "red"]
+
+
 class BudgetStatus(_Model):
     window_hours: int
-    window_tokens: int
-    hour_tokens: int
+    window_tokens: int  # gewichtet (Cache-Read/Write-Faktoren)
+    hour_tokens: int  # = Burn-Rate der letzten Stunde
     budget: int | None
     hourly_pace: int | None
     over_pace: bool
+    level: BudgetLevel = "green"
+    used_pct: float | None = None
+    remaining: int | None = None
+    slices: list[int] = []  # 5 Stundenscheiben, älteste zuerst
+    hours_to_exhaustion: float | None = None
+    max_parallel_agents: int = 3
 
 
 class StateSnapshot(_Model):
@@ -91,6 +104,7 @@ class CheckResult(_Model):
     ok: bool
     excerpt: str = ""
     signature: str = ""  # normalized_signature aus Ollama, falls verfügbar
+    det_signature: str = ""  # deterministische Signatur aus der Rohausgabe
 
 
 class GateVerdict(StrEnum):
@@ -165,3 +179,35 @@ class StatsSummary(_Model):
     loops_detected: int
     gates: dict[str, int]
     window_tokens: int
+
+
+# --- Context, Rollover & Sub-Agent-Vertrag (Phase 4) ------------------------
+
+
+class SessionContext(_Model):
+    session: str
+    context_tokens: int
+    last_assistant_ts: datetime | None
+    booked_messages: int = 0
+
+
+class ContextStatus(_Model):
+    session: str
+    context_tokens: int
+    idle_s: int | None
+    cache_cold: bool
+    rollover: bool
+    reason: str
+
+
+class HandoffCheck(_Model):
+    valid: bool
+    status: Literal["done", "blocked"] | None
+    files: list[str]
+    delta: list[str]
+    blocker: str
+    errors: list[str]
+    warnings: list[str]
+    truncated: bool
+    original_chars: int
+    text: str

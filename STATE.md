@@ -1,13 +1,14 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 4 – offen (Scope wartet auf Nutzer)
+Phase 5 – offen (Scope wartet auf Nutzer)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
 - Phase 1 – Kern-Toolkit: State & Budget Tracker, LoopGuard, Phase-Gate CLI, Ingress-Trimmer (Review bestanden)
 - Phase 2 – Claude-Code-Hooks (PostToolUse/PostToolUseFailure/Stop), `heimdall install`, Fix für Repos ohne Commit (Review bestanden)
 - Phase 3 – Lokale Ollama-Vorauswertung, semantische Signaturen, Telemetrie + `heimdall stats` (Review bestanden)
+- Phase 4 – Dual-Signatur-LoopGuard, BudgetGovernor (5h-Pacing), Context-/Cache-Watcher + `heimdall rollover`, `heimdall check-handoff` (Review bestanden)
 
 ## Phasenplan
 | Phase | Inhalt | Status |
@@ -16,7 +17,8 @@ Phase 4 – offen (Scope wartet auf Nutzer)
 | 1 | State/Budget, LoopGuard, Gate-CLI, Trimmer | ✅ |
 | 2 | Claude-Code-Hooks, Installer, Fix Repos ohne Commit | ✅ |
 | 3 | Ollama-Vorauswertung, semantische Signatur, Telemetrie/stats | ✅ |
-| 4 | offen | – |
+| 4 | Dual-LoopGuard, Budget-Pacing, Rollover, Sub-Agent-Vertrag | ✅ |
+| 5 | offen | – |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -40,7 +42,16 @@ Phase 4 – offen (Scope wartet auf Nutzer)
 - Signatur zusätzlich lokal normalisiert (Hex, Zahlen, Temp-Pfade); Gate-Checks tragen `signature` für den Stop-LoopGuard
 - Config: `[tool.heimdall.ollama]` in pyproject, überschreibbar durch `.heimdall/config.toml`
 - Gemessen (qwen2.5:3b, lokal): 200-Zeilen-Traceback 10 664 → 290 Zeichen; kalt ~15 s, warm ~3,2 s (Default-Timeout 4 s → Kaltstart fällt zurück)
-- Bekannt: Wechselt die Signaturquelle zwischen zwei Läufen (Ollama ↔ Fallback), erkennt der LoopGuard die Wiederholung nicht
+- ~~Bekannt: Signaturquellen-Wechsel~~ → behoben in Phase 4
+
+- LoopGuard: zwei Hash-Ketten (deterministisch aus Rohtext + semantisch aus Ollama); BLOCKED, sobald eine davon 2× hintereinander trifft (`matched_by`)
+- Budget aus echtem Transcript-Usage (Byte-Cursor, Dedup pro message.id); geschätzte PostToolUse-Buchung entfernt; Sidechain zählt zum Budget, nicht zum Kontext
+- Gewichte: input 1, output 1, cache_read 0.1, cache_write 1.25; Fenster = 5 Stundenscheiben; Pace = Limit/5
+- Ampel: rot ≥90 %, gelb ≥75 % oder Burn-Rate über Pace; Agents 3/1/0
+- UserPromptSubmit-Hook meldet Rollover (Kontext >60k + Cache kalt >300 s, oder >120k) und Budget ≠ grün
+- Agent/Task-Ausgaben > 1200 Zeichen werden per `updatedToolOutput` auf STATUS/FILES/DELTA/BLOCKER verdichtet (nur bei Text-Content-Blöcken)
+- `heimdall rollover` schreibt `.heimdall/handoff.md` (≤2500 Zeichen); Config unter `[tool.heimdall.budget]` / `[tool.heimdall.cache]`
+- Bekannt: Transcript-Dedup prüft nur die zuletzt gebuchte message.id (seltene Doppelbuchung bei verschachtelten Sidechains möglich)
 
 ## Nächster Schritt
-Nutzer legt Scope für Phase 4 fest.
+Nutzer legt Scope für Phase 5 fest.

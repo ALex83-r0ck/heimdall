@@ -24,6 +24,9 @@ uv run heimdall loop record --tool Bash --error "KeyError: x"   # OK | BLOCKED (
 uv run heimdall state show         # Phase, Blocker, Schritte, Token-Budget
 uv run heimdall trim --smart log.txt  # lange Fehler-Logs lokal per Ollama verdichten (Fallback: trim)
 uv run heimdall stats              # eingesparte Tokens, Loops, Fallback-Quote, Gates
+uv run heimdall budget [--json]    # 5h-Restkontingent, Burn-Rate, max_parallel_agents (3/1/0)
+uv run heimdall rollover           # .heimdall/handoff.md (≤2500 Zeichen) für neue Session
+uv run heimdall check-handoff out.txt  # Sub-Agent-Vertrag prüfen, auf ≤1200 Zeichen kürzen
 ```
 
 Konfiguration über `[tool.heimdall]` in `pyproject.toml` (z. B. `token_budget_5h`,
@@ -34,7 +37,19 @@ Konfiguration über `[tool.heimdall]` in `pyproject.toml` (z. B. `token_budget_5
 [ollama]
 model = "qwen2.5:3b"     # Default: qwen2.5-coder:3b
 timeout_s = 4.0          # nur localhost-Endpoints erlaubt
+
+[budget]
+limit_5h = 2000000       # gewichtete Tokens pro 5h-Fenster
+warn_pct = 0.75          # gelb
+critical_pct = 0.90      # rot
+
+[cache]
+ttl_s = 300
+context_soft_tokens = 60000
+context_hard_tokens = 120000
 ```
+
+In `pyproject.toml` entsprechend unter `[tool.heimdall.budget]` / `[tool.heimdall.cache]`.
 
 ## Qualitäts-Gate
 

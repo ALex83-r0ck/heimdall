@@ -4,22 +4,26 @@ Exit-Codes: 0 = ok/weiter, 1 = Fehler/Build rot, 2 = SKIP_REVIEW bzw. LoopGuard 
 """
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from heimdall.config import HeimdallConfig, find_root, load_config
-from heimdall.db import connect
+from heimdall import contract
+from heimdall.config import TOKEN_KINDS, HeimdallConfig, find_root, load_config
+from heimdall.db import connect, utc_now
 from heimdall.gate import GateError, build_gate, changed_lines, event_gate, phase_gate
-from heimdall.hooks import ALLOW, HookInput, HookOutput, post_tool_use, stop
+from heimdall.hooks import ALLOW, HookInput, HookOutput, post_tool_use, stop, user_prompt_submit
 from heimdall.installer import install
 from heimdall.loopguard import LoopGuard
 from heimdall.models import GateResult, LoopEvent, LoopStatus
+from heimdall.rollover import HANDOFF_NAME, evaluate, rollover_advice, write_handoff
 from heimdall.smart import Compressor
-from heimdall.state import BudgetLedger, StateStore, estimate_tokens
+from heimdall.state import BudgetLedger, StateStore, budget_lines, estimate_tokens
 from heimdall.telemetry import Telemetry, format_stats
+from heimdall.transcript import ingest, latest_context
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -64,20 +68,29 @@ def _parser() -> argparse.ArgumentParser:
     st.add_parser("blocker").add_argument("text")
     st.add_parser("resolve").add_argument("id", type=int)
 
-    bu = sub.add_parser("budget", help="Token-Ledger").add_subparsers(
-        dest="budget_cmd", required=True
-    )
+    bu = sub.add_parser(
+        "budget", help="5h-Budget: Ampel, Burn-Rate, max_parallel_agents (aktualisiert STATE.md)"
+    ).add_subparsers(dest="budget_cmd")
     add = bu.add_parser("add")
     add.add_argument("tokens", type=int)
     add.add_argument("--source", default="manual")
     add.add_argument("--estimated", action="store_true")
+    add.add_argument("--kind", choices=list(TOKEN_KINDS), default="input")
     est = bu.add_parser("estimate", help="Tokens aus Text schätzen und buchen")
     est.add_argument("file", nargs="?", type=Path)
     est.add_argument("--source", default="estimate")
     bu.add_parser("status")
 
     hk = sub.add_parser("hook", help="Claude-Code-Hook-Adapter (JSON auf stdin)")
-    hk.add_argument("hook_cmd", choices=["post-tool-use", "stop"])
+    hk.add_argument("hook_cmd", choices=["post-tool-use", "stop", "user-prompt-submit"])
+
+    ro = sub.add_parser("rollover", help="Kompaktes Übergabe-Snapshot nach .heimdall/handoff.md")
+    ro.add_argument("--goal", help="Ziel überschreiben (Default: STATE.md 'Aktuelle Phase')")
+    ro.add_argument("--next", dest="next_step", help="Nächster Schritt (Default: STATE.md)")
+    ro.add_argument("--check", action="store_true", help="Nur Kontext/Cache-Zustand prüfen")
+
+    ch = sub.add_parser("check-handoff", help="Sub-Agent-Rückgabe gegen den Vertrag prüfen")
+    ch.add_argument("file", nargs="?", type=Path)
 
     ins = sub.add_parser("install", help="Hooks einrichten, .heimdall/ und STATE.md anlegen")
     ins.add_argument(
@@ -168,22 +181,33 @@ def _run_trim(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
 def _hook_output(inp: HookInput, args: argparse.Namespace) -> HookOutput:
     cfg = load_config(find_root(args.root or Path(inp.cwd or Path.cwd())))
     compress = Compressor.from_config(cfg.trim, cfg.ollama, _circuit(cfg))
+    result: GateResult | None = None
+    n = 0
     if args.hook_cmd == "stop":
         # Gate läuft ohne offene DB, damit parallele Hooks nicht am DuckDB-Lock hängen.
         n = changed_lines(cfg.gate.diff_base, cfg.root)
-        if n == 0:
-            return ALLOW
-        result = phase_gate(cfg.gate, cfg.trim, cfg.root, compress=compress)
+        if n:
+            result = phase_gate(cfg.gate, cfg.trim, cfg.root, compress=compress)
     con = connect(cfg.db_file)
     try:
-        ledger = BudgetLedger(con, cfg.token_budget_5h)
+        ledger = BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
         guard = LoopGuard(con, cfg.loop_threshold, StateStore(con, cfg.state_path, ledger))
         telemetry = Telemetry(con)
+        context = None
+        if inp.transcript_path and args.hook_cmd in ("stop", "user-prompt-submit"):
+            # Echte Usage (inkl. Cache-Read/Write) ins 5h-Ledger buchen.
+            context = ingest(con, ledger, inp.session_id, Path(inp.transcript_path))
         if args.hook_cmd == "stop":
-            out = stop(inp, guard, lambda: n, lambda: result)
-            telemetry.record_gate(result, "hook:stop")
+            if result is None:
+                return ALLOW
+            gate = result
+            out = stop(inp, guard, lambda: n, lambda: gate)
+            telemetry.record_gate(gate, "hook:stop")
+        elif args.hook_cmd == "user-prompt-submit":
+            status = evaluate(context, utc_now(), cfg.cache) if context else None
+            return user_prompt_submit(status, ledger.status())
         else:
-            out = post_tool_use(inp, guard, compress, ledger)
+            out = post_tool_use(inp, guard, compress, cfg.budget)
         telemetry.record_trims(compress.results, f"hook:{args.hook_cmd}")
         return out
     finally:
@@ -216,6 +240,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_gate(args, cfg)
         if args.cmd == "trim":
             return _run_trim(args, cfg)
+        if args.cmd == "check-handoff":
+            res = contract.check(_read(args.file), cfg.budget)
+            _emit(args, res, res.text)
+            return 0 if res.valid else 2
         if args.cmd == "install":
             inst = install(cfg, args.scope, args.command)
             _emit(
@@ -234,8 +262,35 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     con = connect(cfg.db_file)
     try:
-        ledger = BudgetLedger(con, cfg.token_budget_5h)
+        ledger = BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
         state = StateStore(con, cfg.state_path, ledger)
+
+        if args.cmd == "rollover":
+            if args.check:
+                ctx = latest_context(con)
+                if ctx is None:
+                    print("Kein Transkript erfasst (Hooks installiert?)")
+                    return 0
+                cstat = evaluate(ctx, utc_now(), cfg.cache)
+                _emit(args, cstat, rollover_advice(cstat) if cstat.rollover else cstat.reason)
+                return 2 if cstat.rollover else 0
+            handoff_path = cfg.db_file.parent / HANDOFF_NAME
+            text = write_handoff(
+                con,
+                state,
+                cfg.state_path,
+                handoff_path,
+                cfg.root,
+                cfg.cache,
+                goal=args.goal,
+                next_step=args.next_step,
+            )
+            print(
+                text
+                if not args.json
+                else json.dumps({"path": str(handoff_path), "chars": len(text)})
+            )
+            return 0
 
         if args.cmd == "stats":
             summary = Telemetry(con).stats(cfg.loop_threshold, ledger)
@@ -279,19 +334,14 @@ def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
                 print(f"OK {state.render()}")
             return 0
 
-        # budget
+        # budget (ohne Unterbefehl = status)
         if args.budget_cmd == "add":
-            ledger.add(args.tokens, args.source, estimated=args.estimated)
+            ledger.add(args.tokens, args.source, estimated=args.estimated, kind=args.kind)
         elif args.budget_cmd == "estimate":
             ledger.add(estimate_tokens(_read(args.file)), args.source, estimated=True)
         s = ledger.status()
-        pace = f" pace={s.hourly_pace}/h over_pace={s.over_pace}" if s.hourly_pace else ""
-        _emit(
-            args,
-            s,
-            f"window_{s.window_hours}h={s.window_tokens} budget={s.budget}"
-            f" hour={s.hour_tokens}{pace}",
-        )
+        state.render()  # Budget-Block in STATE.md aktualisieren
+        _emit(args, s, "\n".join(["Heimdall-Budget (5h)", *budget_lines(s)]))
         return 0
     finally:
         con.close()

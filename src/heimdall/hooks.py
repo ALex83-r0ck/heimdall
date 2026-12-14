@@ -12,13 +12,25 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from heimdall import contract
+from heimdall.config import BudgetConfig
 from heimdall.loopguard import LoopGuard
-from heimdall.models import GateResult, GateVerdict, LoopEvent, LoopStatus
+from heimdall.models import (
+    BudgetStatus,
+    ContextStatus,
+    GateResult,
+    GateVerdict,
+    HandoffCheck,
+    LoopEvent,
+    LoopStatus,
+)
+from heimdall.rollover import rollover_advice
 from heimdall.smart import Compressor
-from heimdall.state import BudgetLedger, estimate_tokens
-from heimdall.trim import ERROR_RE
+from heimdall.state import LEVEL_LABEL
+from heimdall.trim import error_signature
 
 FILE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+AGENT_TOOLS = {"Agent", "Task"}
 GATE_TOOL = "heimdall:gate"
 
 
@@ -33,6 +45,7 @@ class HookInput(BaseModel):
     tool_response: Any = None
     error: str | None = None
     stop_hook_active: bool = False
+    transcript_path: str = ""
 
 
 class HookOutput(BaseModel):
@@ -48,13 +61,6 @@ class HookOutput(BaseModel):
 ALLOW = HookOutput()
 
 
-def error_signature(text: str) -> str:
-    """Letzte Fehlerzeile (stabiler als Zusammenfassungen mit Laufzeiten), sonst erste Zeile."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    errors = [line for line in lines if ERROR_RE.search(line)]
-    return (errors[-1] if errors else lines[0] if lines else "")[:300]
-
-
 def _target(tool_input: dict[str, Any]) -> str:
     for key in ("file_path", "notebook_path", "command", "path", "url"):
         if isinstance(tool_input.get(key), str):
@@ -62,17 +68,19 @@ def _target(tool_input: dict[str, Any]) -> str:
     return json.dumps(tool_input, sort_keys=True, default=str)[:300]
 
 
-def to_loop_event(inp: HookInput, signature: str | None = None) -> LoopEvent | None:
+def to_loop_event(inp: HookInput, semantic: str | None = None) -> LoopEvent | None:
     """Nur Fehler (PostToolUseFailure) und Dateiänderungen zählen, sonst nichts.
 
-    `signature` (normalized_signature aus Ollama) ersetzt die heuristische Fehlersignatur.
+    Die deterministische Signatur stammt immer aus dem Rohtext; `semantic`
+    (normalized_signature aus Ollama) läuft als zweite Kette daneben.
     """
     base = {"tool_name": inp.tool_name or "unknown", "session": inp.session_id}
     if inp.hook_event_name == "PostToolUseFailure":
         return LoopEvent(
             **base,
             target=_target(inp.tool_input),
-            error_signature=signature or error_signature(inp.error or ""),
+            error_signature=error_signature(inp.error or ""),
+            semantic_signature=semantic or "",
         )
     if inp.tool_name in FILE_TOOLS:
         change = json.dumps(inp.tool_input, sort_keys=True, default=str)
@@ -102,8 +110,27 @@ def _compressed_bash_output(response: Any, compress: Compressor) -> dict[str, An
     return updated if updated != response else None
 
 
+def _compact_agent_output(
+    response: Any, budget: BudgetConfig
+) -> tuple[dict[str, Any] | None, HandoffCheck | None]:
+    """Agent/Task-Ergebnis über dem Limit → auf den Vertrag gestutzt (Form bleibt erhalten)."""
+    if not isinstance(response, dict) or not isinstance(response.get("content"), list):
+        return None, None
+    blocks = response["content"]
+    if not all(isinstance(b, dict) and b.get("type") == "text" for b in blocks):
+        return None, None
+    text = "\n".join(str(b.get("text", "")) for b in blocks)
+    if len(text) <= budget.subagent_max_chars:
+        return None, None
+    result = contract.check(text, budget)
+    return {**response, "content": [{"type": "text", "text": result.text}]}, result
+
+
 def post_tool_use(
-    inp: HookInput, guard: LoopGuard, compress: Compressor, ledger: BudgetLedger | None = None
+    inp: HookInput,
+    guard: LoopGuard,
+    compress: Compressor,
+    budget: BudgetConfig | None = None,
 ) -> HookOutput:
     failure = inp.hook_event_name == "PostToolUseFailure"
     smart = compress(inp.error) if failure and inp.error and compress.wants(inp.error) else None
@@ -126,13 +153,22 @@ def post_tool_use(
             }
         )
 
+    if inp.tool_name in AGENT_TOOLS:
+        compact, result = _compact_agent_output(inp.tool_response, budget or BudgetConfig())
+        if compact is None or result is None:
+            return ALLOW
+        note = "eingehalten" if result.valid else "verletzt"
+        return HookOutput.with_json(
+            systemMessage=(
+                f"Heimdall: Sub-Agent-Bericht {result.original_chars} → {len(result.text)}"
+                f" Zeichen (Vertrag {note})"
+            ),
+            hookSpecificOutput={"hookEventName": "PostToolUse", "updatedToolOutput": compact},
+        )
+
     updated = (
         _compressed_bash_output(inp.tool_response, compress) if inp.tool_name == "Bash" else None
     )
-    if ledger is not None:
-        payload = updated if updated is not None else inp.tool_response
-        text = payload if isinstance(payload, str) else json.dumps(payload, default=str)
-        ledger.add(estimate_tokens(text or ""), f"tool:{inp.tool_name}", estimated=True)
     if updated is None:
         return ALLOW
     return HookOutput.with_json(
@@ -156,7 +192,8 @@ def stop(
         event = LoopEvent(
             tool_name=GATE_TOOL,
             target=failed.name,
-            error_signature=failed.signature or error_signature(failed.excerpt),
+            error_signature=failed.det_signature or error_signature(failed.excerpt),
+            semantic_signature=failed.signature,
             session=inp.session_id,
         )
         verdict = guard.record(event)
@@ -171,3 +208,33 @@ def stop(
     guard.progress(inp.session_id)
     note = f"changed_lines={result.changed_lines} threshold={result.threshold}"
     return HookOutput.with_json(systemMessage=f"Heimdall: {result.verdict.value} ({note})")
+
+
+def user_prompt_submit(context: ContextStatus | None, budget: BudgetStatus) -> HookOutput:
+    """Vor jedem Prompt: Rollover-Warnung (Kontext/Cache) und Budget-Ampel."""
+    user: list[str] = []
+    claude: list[str] = []
+    if context is not None and context.rollover:
+        advice = rollover_advice(context)
+        user.append(advice)
+        claude.append(advice + " Weise den Nutzer kurz darauf hin.")
+    if budget.level != "green":
+        pct = (
+            f"{budget.used_pct:.0%} von 5h" if budget.used_pct is not None else "Pace überschritten"
+        )
+        agents = budget.max_parallel_agents
+        line = (
+            f"Heimdall-Budget {LEVEL_LABEL[budget.level]} ({pct}): "
+            f"max_parallel_agents={agents}" + (" – Sub-Agents pausieren." if agents == 0 else ".")
+        )
+        user.append(line)
+        claude.append(line)
+    if not user:
+        return ALLOW
+    return HookOutput.with_json(
+        systemMessage=" ".join(user),
+        hookSpecificOutput={
+            "hookEventName": "UserPromptSubmit",
+            "additionalContext": " ".join(claude),
+        },
+    )

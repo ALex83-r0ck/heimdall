@@ -1,7 +1,14 @@
-"""LoopGuard: erkennt identische Fehler/Änderungen ohne Fortschritt per Hash."""
+"""LoopGuard: erkennt identische Fehler/Änderungen ohne Fortschritt per Hash.
+
+Zwei Hash-Ketten pro Session: deterministisch (Rohtext-Signatur) und semantisch
+(Ollama-`normalized_signature`). Ein Loop gilt, sobald eine der beiden Ketten die
+Schwelle erreicht – so greift der Guard auch, wenn Lauf 1 über Ollama und Lauf 2
+über den Fallback lief.
+"""
 
 import hashlib
 import re
+from typing import Literal, NamedTuple
 
 import duckdb
 
@@ -10,6 +17,7 @@ from heimdall.models import LoopEvent, LoopStatus, LoopVerdict
 from heimdall.state import StateStore
 
 PROGRESS = "__progress__"
+MatchedBy = Literal["deterministic", "semantic", "both"]
 _HEX = re.compile(r"0x[0-9a-fA-F]+")
 _WS = re.compile(r"\s+")
 
@@ -19,11 +27,26 @@ def _normalize(value: str) -> str:
     return _WS.sub(" ", _HEX.sub("0x?", value)).strip()
 
 
-def event_hash(event: LoopEvent) -> str:
-    raw = "\x1f".join(
-        _normalize(p) for p in (event.session, event.tool_name, event.target, event.error_signature)
-    )
+def _digest(*parts: str) -> str:
+    raw = "\x1f".join(_normalize(p) for p in parts)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def event_hash(event: LoopEvent) -> str:
+    return _digest(event.session, event.tool_name, event.target, event.error_signature)
+
+
+def semantic_hash(event: LoopEvent) -> str | None:
+    if not event.semantic_signature:
+        return None
+    return _digest(event.session, event.tool_name, event.target, "sem:" + event.semantic_signature)
+
+
+class _Last(NamedTuple):
+    det_hash: str
+    det_streak: int
+    sem_hash: str | None
+    sem_streak: int
 
 
 class LoopGuard:
@@ -39,44 +62,73 @@ class LoopGuard:
         self._state = state
         self._clock = clock
 
-    def _last(self, session: str) -> tuple[str, int] | None:
+    def _last(self, session: str) -> _Last | None:
         row = self._con.execute(
-            "SELECT hash, streak FROM loop_events WHERE session = ? ORDER BY id DESC LIMIT 1",
+            "SELECT hash, COALESCE(det_streak, streak), sem_hash, COALESCE(sem_streak, 0)"
+            " FROM loop_events WHERE session = ? ORDER BY id DESC LIMIT 1",
             [session],
         ).fetchone()
-        return (str(row[0]), int(row[1])) if row else None
+        if not row:
+            return None
+        return _Last(str(row[0]), int(row[1]), row[2], int(row[3]))
 
-    def _insert(self, event: LoopEvent, digest: str, streak: int) -> None:
+    def _insert(
+        self, event: LoopEvent, det: str, sem: str | None, det_streak: int, sem_streak: int
+    ) -> None:
         self._con.execute(
-            "INSERT INTO loop_events"
-            " (ts, session, tool_name, target, error_signature, hash, streak)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO loop_events (ts, session, tool_name, target, error_signature,"
+            " semantic_signature, hash, sem_hash, streak, det_streak, sem_streak)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 self._clock(),
                 event.session,
                 event.tool_name,
                 event.target,
                 event.error_signature,
-                digest,
-                streak,
+                event.semantic_signature,
+                det,
+                sem,
+                max(det_streak, sem_streak),
+                det_streak,
+                sem_streak,
             ],
         )
 
     def record(self, event: LoopEvent) -> LoopVerdict:
-        digest = event_hash(event)
+        det, sem = event_hash(event), semantic_hash(event)
         last = self._last(event.session)
-        streak = last[1] + 1 if last and last[0] == digest else 1
-        self._insert(event, digest, streak)
-        status = LoopStatus.BLOCKED if streak >= self._threshold else LoopStatus.OK
-        if status is LoopStatus.BLOCKED and streak == self._threshold and self._state:
-            target = f" @ {event.target}" if event.target else ""
-            error = f": {event.error_signature[:160]}" if event.error_signature else ""
-            self._state.add_blocker(
-                f"LoopGuard {streak}× ohne Fortschritt – {event.tool_name}{target}{error}"
-            )
+        det_streak = last.det_streak + 1 if last and last.det_hash == det else 1
+        sem_streak = 0
+        if sem is not None:
+            sem_streak = last.sem_streak + 1 if last and last.sem_hash == sem else 1
+        self._insert(event, det, sem, det_streak, sem_streak)
+
+        t = self._threshold
+        streak = max(det_streak, sem_streak)
+        by_det, by_sem = det_streak >= t, sem_streak >= t
+        matched_by: MatchedBy | None = None
+        if by_det or by_sem:
+            matched_by = "both" if by_det and by_sem else "deterministic" if by_det else "semantic"
+        if matched_by and streak == t and self._state:
+            self._state.add_blocker(self._blocker_text(event, streak))
             self._state.render()
-        return LoopVerdict(status=status, hash=digest, streak=streak, threshold=self._threshold)
+        return LoopVerdict(
+            status=LoopStatus.BLOCKED if matched_by else LoopStatus.OK,
+            hash=det,
+            streak=streak,
+            threshold=t,
+            det_streak=det_streak,
+            sem_streak=sem_streak,
+            matched_by=matched_by,
+        )
+
+    @staticmethod
+    def _blocker_text(event: LoopEvent, streak: int) -> str:
+        target = f" @ {event.target}" if event.target else ""
+        signature = event.semantic_signature or event.error_signature
+        error = f": {signature[:160]}" if signature else ""
+        return f"LoopGuard {streak}× ohne Fortschritt – {event.tool_name}{target}{error}"
 
     def progress(self, session: str = "") -> None:
-        """Markiert Fortschritt und setzt die Serie der Session zurück."""
-        self._insert(LoopEvent(tool_name=PROGRESS, session=session), PROGRESS, 0)
+        """Markiert Fortschritt und setzt die Serien der Session zurück."""
+        self._insert(LoopEvent(tool_name=PROGRESS, session=session), PROGRESS, None, 0, 0)

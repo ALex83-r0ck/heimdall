@@ -30,7 +30,7 @@ def test_trim_cli(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
 def test_state_and_budget_cli(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--root", str(project), "state", "phase", "Phase 1"]) == 0
     assert main(["--root", str(project), "budget", "add", "1200"]) == 0
-    assert "window_5h=1200" in capsys.readouterr().out
+    assert "genutzt 1.2k" in capsys.readouterr().out
 
 
 def test_invalid_config_exits_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -150,3 +150,29 @@ def test_stats_cli_reports_metrics(project: Path, capsys: pytest.CaptureFixture[
     data = json.loads(capsys.readouterr().out)
     assert data["logs_processed"] == 1 and data["fallback_rate"] == 1.0
     assert data["tokens_saved"] > 0 and data["loops_detected"] == 1
+
+
+def test_user_prompt_submit_hook_reads_transcript(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+    import json
+
+    transcript = project / "t.jsonl"
+    entry = {
+        "type": "assistant",
+        "timestamp": "2020-01-01T00:00:00Z",  # lange her → Cache kalt
+        "message": {"id": "m1", "usage": {"input_tokens": 5, "cache_read_input_tokens": 90000}},
+    }
+    transcript.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    payload = {
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "s",
+        "cwd": str(project),
+        "transcript_path": str(transcript),
+    }
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    assert main(["hook", "user-prompt-submit"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert "Rollover empfohlen" in out["systemMessage"]
+    assert main(["--root", str(project), "rollover", "--check"]) == 2

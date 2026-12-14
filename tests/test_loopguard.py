@@ -52,3 +52,46 @@ def test_streaks_are_scoped_per_session(con: duckdb.DuckDBPyConnection) -> None:
     guard.record(a)
     guard.record(b)  # andere Session unterbricht Serie von "a" nicht
     assert guard.record(a).status is LoopStatus.BLOCKED
+
+
+# --- Dual-Signatur (Phase 4) -------------------------------------------------
+
+
+def test_ollama_then_fallback_same_cause_blocks(con: duckdb.DuckDBPyConnection) -> None:
+    guard = LoopGuard(con, threshold=2)
+    det = "E   ZeroDivisionError: division by zero"
+    run1 = LoopEvent(
+        tool_name="Bash",
+        target="pytest",
+        error_signature=det,
+        semantic_signature="ZeroDivisionError: division by zero",
+    )
+    run2 = LoopEvent(tool_name="Bash", target="pytest", error_signature=det)  # Fallback
+    assert guard.record(run1).status is LoopStatus.OK
+    verdict = guard.record(run2)
+    assert verdict.status is LoopStatus.BLOCKED and verdict.matched_by == "deterministic"
+
+
+def test_semantic_match_blocks_despite_different_raw_text(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    guard = LoopGuard(con, threshold=2)
+    sem = "KeyError: missing config key"
+    guard.record(
+        LoopEvent(tool_name="Bash", error_signature="KeyError: 'a'", semantic_signature=sem)
+    )
+    verdict = guard.record(
+        LoopEvent(tool_name="Bash", error_signature="KeyError: 'b'", semantic_signature=sem)
+    )
+    assert verdict.status is LoopStatus.BLOCKED and verdict.matched_by == "semantic"
+
+
+def test_both_chains_and_no_false_positive(con: duckdb.DuckDBPyConnection) -> None:
+    guard = LoopGuard(con, threshold=2)
+    a = LoopEvent(tool_name="Bash", error_signature="E1", semantic_signature="S")
+    guard.record(a)
+    assert guard.record(a).matched_by == "both"
+    guard.progress()
+    guard.record(LoopEvent(tool_name="Bash", error_signature="E1", semantic_signature="S"))
+    other = LoopEvent(tool_name="Bash", error_signature="E2")  # anderer Fehler, ohne Semantik
+    assert guard.record(other).status is LoopStatus.OK

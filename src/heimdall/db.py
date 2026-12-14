@@ -21,6 +21,19 @@ CREATE TABLE IF NOT EXISTS loop_events (
     streak INTEGER NOT NULL
 );
 ALTER TABLE loop_events ADD COLUMN IF NOT EXISTS session VARCHAR DEFAULT '';
+ALTER TABLE loop_events ADD COLUMN IF NOT EXISTS semantic_signature VARCHAR DEFAULT '';
+ALTER TABLE loop_events ADD COLUMN IF NOT EXISTS sem_hash VARCHAR;
+ALTER TABLE loop_events ADD COLUMN IF NOT EXISTS det_streak INTEGER;
+ALTER TABLE loop_events ADD COLUMN IF NOT EXISTS sem_streak INTEGER;
+CREATE TABLE IF NOT EXISTS transcript_cursor (
+    session VARCHAR PRIMARY KEY,
+    path VARCHAR NOT NULL,
+    offset_bytes BIGINT NOT NULL,
+    last_message_id VARCHAR,
+    last_assistant_ts TIMESTAMP,
+    context_tokens BIGINT NOT NULL DEFAULT 0,
+    updated TIMESTAMP NOT NULL
+);
 CREATE SEQUENCE IF NOT EXISTS trim_seq;
 CREATE TABLE IF NOT EXISTS trim_events (
     id BIGINT PRIMARY KEY DEFAULT nextval('trim_seq'),
@@ -48,6 +61,7 @@ CREATE TABLE IF NOT EXISTS token_usage (
     source VARCHAR NOT NULL,
     estimated BOOLEAN NOT NULL
 );
+ALTER TABLE token_usage ADD COLUMN IF NOT EXISTS kind VARCHAR DEFAULT 'input';
 CREATE TABLE IF NOT EXISTS phase (
     id INTEGER PRIMARY KEY,
     name VARCHAR NOT NULL,

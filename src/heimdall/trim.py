@@ -15,6 +15,13 @@ ERROR_RE = re.compile(
 )
 
 
+def error_signature(text: str) -> str:
+    """Letzte Fehlerzeile (stabiler als Zusammenfassungen mit Laufzeiten), sonst erste Zeile."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    errors = [line for line in lines if ERROR_RE.search(line)]
+    return (errors[-1] if errors else lines[0] if lines else "")[:300]
+
+
 def _gap(count: int) -> str:
     return f"... [{count} Zeilen gekürzt] ..."
 

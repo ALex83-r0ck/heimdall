@@ -1,13 +1,14 @@
 """State & Budget Tracker: DuckDB-Ledger plus verwalteter Block in STATE.md."""
 
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import duckdb
 
+from heimdall.config import TOKEN_KINDS, BudgetConfig
 from heimdall.db import Clock, utc_now
-from heimdall.models import Blocker, BudgetStatus, StateSnapshot, Step
+from heimdall.models import Blocker, BudgetLevel, BudgetStatus, StateSnapshot, Step
 
 BEGIN = "<!-- heimdall:begin -->"
 END = "<!-- heimdall:end -->"
@@ -20,43 +21,119 @@ def estimate_tokens(text: str) -> int:
 
 
 class BudgetLedger:
+    """5h-Budget-Governor: gewichtetes Token-Ledger mit Ampel und Concurrency-Empfehlung."""
+
     def __init__(
         self,
         con: duckdb.DuckDBPyConnection,
         budget_5h: int | None = None,
         clock: Clock = utc_now,
+        settings: BudgetConfig | None = None,
     ) -> None:
         self._con = con
-        self._budget = budget_5h
+        self._settings = settings or BudgetConfig()
+        self._budget = self._settings.limit_5h or budget_5h
         self._clock = clock
 
-    def add(self, tokens: int, source: str = "manual", *, estimated: bool = False) -> None:
+    def add(
+        self,
+        tokens: int,
+        source: str = "manual",
+        *,
+        estimated: bool = False,
+        kind: str = "input",
+        ts: datetime | None = None,
+    ) -> None:
         if tokens < 0:
             raise ValueError("tokens muss >= 0 sein")
+        if kind not in TOKEN_KINDS:
+            raise ValueError(f"kind muss einer von {TOKEN_KINDS} sein")
         self._con.execute(
-            "INSERT INTO token_usage (ts, tokens, source, estimated) VALUES (?, ?, ?, ?)",
-            [self._clock(), tokens, source, estimated],
+            "INSERT INTO token_usage (ts, tokens, source, estimated, kind) VALUES (?, ?, ?, ?, ?)",
+            [ts or self._clock(), tokens, source, estimated, kind],
         )
 
-    def _sum_since(self, delta: timedelta) -> int:
+    def _weighted(self, start: datetime, end: datetime) -> int:
+        weights = self._settings.weights
+        cases = " ".join("WHEN ? THEN ?" for _ in weights)
+        params: list[object] = [x for k, w in weights.items() for x in (k, w)]
         row = self._con.execute(
-            "SELECT COALESCE(SUM(tokens), 0) FROM token_usage WHERE ts > ?",
-            [self._clock() - delta],
+            f"SELECT COALESCE(SUM(tokens * CASE COALESCE(kind, 'input') {cases} ELSE 1.0 END), 0)"
+            " FROM token_usage WHERE ts > ? AND ts <= ?",
+            [*params, start, end],
         ).fetchone()
-        return int(row[0]) if row else 0
+        return round(float(row[0])) if row else 0
 
     def status(self) -> BudgetStatus:
-        window = self._sum_since(timedelta(hours=WINDOW_HOURS))
-        hour = self._sum_since(timedelta(hours=1))
-        pace = self._budget // WINDOW_HOURS if self._budget else None
+        s = self._settings
+        now = self._clock()
+        hour = timedelta(hours=1)
+        slices = [
+            self._weighted(now - (i + 1) * hour, now - i * hour)
+            for i in reversed(range(WINDOW_HOURS))
+        ]
+        window, burn = sum(slices), slices[-1]
+        limit = self._budget
+        pace = limit // WINDOW_HOURS if limit else None
+        over_pace = pace is not None and burn > pace * s.pace_factor
+        pct = window / limit if limit else None
+        level: BudgetLevel = "green"
+        if pct is not None and pct >= s.critical_pct:
+            level = "red"
+        elif (pct is not None and pct >= s.warn_pct) or over_pace:
+            level = "yellow"  # Stundenschwelle überschritten → Concurrency drosseln
+        remaining = max(0, limit - window) if limit else None
+        agents = {"green": s.agents_green, "yellow": s.agents_yellow, "red": s.agents_red}
         return BudgetStatus(
             window_hours=WINDOW_HOURS,
             window_tokens=window,
-            hour_tokens=hour,
-            budget=self._budget,
+            hour_tokens=burn,
+            budget=limit,
             hourly_pace=pace,
-            over_pace=pace is not None and hour > pace,
+            over_pace=over_pace,
+            level=level,
+            used_pct=pct,
+            remaining=remaining,
+            slices=slices,
+            hours_to_exhaustion=(
+                round(remaining / burn, 1) if remaining is not None and burn else None
+            ),
+            max_parallel_agents=agents[level],
         )
+
+
+LEVEL_LABEL = {"green": "GRÜN", "yellow": "GELB", "red": "ROT"}
+
+
+def _k(n: int) -> str:
+    return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
+
+
+def budget_lines(b: BudgetStatus) -> list[str]:
+    """Kompakte Budget-Zeilen für STATE.md und `heimdall budget`."""
+    if b.budget:
+        used = f"{_k(b.window_tokens)} / {_k(b.budget)} ({b.used_pct or 0:.0%})"
+        head = (
+            f"- Ampel: {LEVEL_LABEL[b.level]} – genutzt {used}, verbleibend {_k(b.remaining or 0)}"
+        )
+    else:
+        head = (
+            f"- Ampel: {LEVEL_LABEL[b.level]} – genutzt {_k(b.window_tokens)} (kein Limit gesetzt)"
+        )
+    pace = (
+        f" (Pace {_k(b.hourly_pace)}/h{', ÜBERSCHRITTEN' if b.over_pace else ''})"
+        if b.hourly_pace
+        else ""
+    )
+    eta = f", erschöpft in ~{b.hours_to_exhaustion} h" if b.hours_to_exhaustion is not None else ""
+    agents = b.max_parallel_agents
+    advice = f"max_parallel_agents={agents}" + (" (pausieren)" if agents == 0 else "")
+    return [
+        head,
+        f"- Burn-Rate: {_k(b.hour_tokens)}/h{pace}{eta}",
+        f"- Stundenscheiben (alt→neu): {' | '.join(_k(x) for x in b.slices)}",
+        f"- Empfehlung: {advice}",
+    ]
 
 
 class StateStore:
@@ -140,15 +217,8 @@ class StateStore:
         ]
         lines += ["", "### Letzte Schritte"]
         lines += [f"- {x.ts:%Y-%m-%d %H:%M} – {x.text}" for x in s.steps] or ["- keine"]
-        budget = f"{b.window_tokens} / {b.budget}" if b.budget else f"{b.window_tokens}"
-        pace = f" (Pace {b.hourly_pace}/h{', ÜBERSCHRITTEN' if b.over_pace else ''})"
-        lines += [
-            "",
-            "### Token-Budget",
-            f"- Letzte {b.window_hours}h: {budget}",
-            f"- Letzte Stunde: {b.hour_tokens}{pace if b.hourly_pace else ''}",
-            END,
-        ]
+        lines += ["", "### Token-Budget (5h)", *budget_lines(b)]
+        lines += [END]
         return "\n".join(lines)
 
     def render(self) -> Path:

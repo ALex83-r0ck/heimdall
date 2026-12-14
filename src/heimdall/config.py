@@ -53,6 +53,51 @@ class OllamaConfig(_Config):
         return self
 
 
+TOKEN_KINDS = ("input", "output", "cache_read", "cache_write")
+
+
+class BudgetConfig(_Config):
+    limit_5h: int | None = Field(default=None, gt=0)
+    warn_pct: float = Field(default=0.75, gt=0, lt=1)
+    critical_pct: float = Field(default=0.90, gt=0, le=1)
+    pace_factor: float = Field(default=1.0, gt=0)  # Stundenschwelle = limit/5 * Faktor
+    weights: dict[str, float] = {
+        "input": 1.0,
+        "output": 1.0,
+        "cache_read": 0.1,
+        "cache_write": 1.25,
+    }
+    agents_green: int = Field(default=3, ge=0)
+    agents_yellow: int = Field(default=1, ge=0)
+    agents_red: int = Field(default=0, ge=0)
+    subagent_max_chars: int = Field(default=1200, ge=200)
+    subagent_max_delta: int = Field(default=4, ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.warn_pct >= self.critical_pct:
+            raise ValueError("budget.warn_pct muss < critical_pct sein")
+        unknown = set(self.weights) - set(TOKEN_KINDS)
+        if unknown:
+            raise ValueError(f"budget.weights: unbekannte Arten {sorted(unknown)}")
+        if any(w < 0 for w in self.weights.values()):
+            raise ValueError("budget.weights müssen >= 0 sein")
+        return self
+
+
+class CacheConfig(_Config):
+    ttl_s: int = Field(default=300, ge=1)
+    context_soft_tokens: int = Field(default=60_000, ge=1000)
+    context_hard_tokens: int = Field(default=120_000, ge=1000)
+    handoff_max_chars: int = Field(default=2500, ge=500)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.context_soft_tokens >= self.context_hard_tokens:
+            raise ValueError("cache.context_soft_tokens muss < context_hard_tokens sein")
+        return self
+
+
 class GateConfig(_Config):
     build_commands: dict[str, list[str]] = {
         "ruff": ["uv", "run", "ruff", "check", "."],
@@ -71,6 +116,13 @@ class HeimdallConfig(_Config):
     trim: TrimConfig = TrimConfig()
     gate: GateConfig = GateConfig()
     ollama: OllamaConfig = OllamaConfig()
+    budget: BudgetConfig = BudgetConfig()
+    cache: CacheConfig = CacheConfig()
+
+    @property
+    def budget_limit(self) -> int | None:
+        """`budget.limit_5h`, sonst das ältere `token_budget_5h`."""
+        return self.budget.limit_5h or self.token_budget_5h
 
     @property
     def db_file(self) -> Path:
