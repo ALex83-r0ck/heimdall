@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 5 – offen (Scope wartet auf Nutzer)
+Phase 5 – Scope freigegeben, Start in neuer Session (siehe `.heimdall/phase5-scope.md`)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -18,7 +18,7 @@ Phase 5 – offen (Scope wartet auf Nutzer)
 | 2 | Claude-Code-Hooks, Installer, Fix Repos ohne Commit | ✅ |
 | 3 | Ollama-Vorauswertung, semantische Signatur, Telemetrie/stats | ✅ |
 | 4 | Dual-LoopGuard, Budget-Pacing, Rollover, Sub-Agent-Vertrag | ✅ |
-| 5 | offen | – |
+| 5 | Exakte Dedup, doctor, Plugin/CLAUDE.md-Template, init-config | ⏳ |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -54,4 +54,22 @@ Phase 5 – offen (Scope wartet auf Nutzer)
 - Bekannt: Transcript-Dedup prüft nur die zuletzt gebuchte message.id (seltene Doppelbuchung bei verschachtelten Sidechains möglich)
 
 ## Nächster Schritt
-Nutzer legt Scope für Phase 5 fest.
+Neue Session: `.heimdall/handoff.md` + `.heimdall/phase5-scope.md` lesen, Paket 1 (Transcript-Dedup per message_id-Tabelle) starten.
+
+<!-- heimdall:begin -->
+## Heimdall (automatisch gepflegt)
+
+**Phase:** –
+
+### Offene Blocker
+- keine
+
+### Letzte Schritte
+- 2026-12-14 19:24 – Rollover → handoff.md (1170 Zeichen)
+
+### Token-Budget (5h)
+- Ampel: GRÜN – genutzt 0 (kein Limit gesetzt)
+- Burn-Rate: 0/h
+- Stundenscheiben (alt→neu): 0 | 0 | 0 | 0 | 0
+- Empfehlung: max_parallel_agents=3
+<!-- heimdall:end -->
