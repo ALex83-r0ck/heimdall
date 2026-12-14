@@ -14,6 +14,19 @@ Heimdall Modkit – lokal-first Build- und Orchestrierungs-Toolkit.
 uv sync
 ```
 
+## Nutzung
+
+```bash
+uv run heimdall install            # Hooks in .claude/settings.local.json, .heimdall/ + STATE.md
+uv run heimdall gate               # REVIEW_READY (0) | BUILD_FAILED (1) | SKIP_REVIEW (2)
+uv run heimdall trim log.txt       # Kopf + Fehlerkern + Ende
+uv run heimdall loop record --tool Bash --error "KeyError: x"   # OK | BLOCKED (2)
+uv run heimdall state show         # Phase, Blocker, Schritte, Token-Budget
+```
+
+Konfiguration über `[tool.heimdall]` in `pyproject.toml` (z. B. `token_budget_5h`,
+`loop_threshold`, `[tool.heimdall.gate] min_changed_lines`).
+
 ## Qualitäts-Gate
 
 ```bash

@@ -12,7 +12,9 @@ from pydantic import BaseModel
 
 from heimdall.config import HeimdallConfig, find_root, load_config
 from heimdall.db import connect
-from heimdall.gate import GateError, build_gate, event_gate, phase_gate
+from heimdall.gate import GateError, build_gate, changed_lines, event_gate, phase_gate
+from heimdall.hooks import ALLOW, HookInput, HookOutput, post_tool_use, stop
+from heimdall.installer import install
 from heimdall.loopguard import LoopGuard
 from heimdall.models import GateResult, LoopEvent, LoopStatus
 from heimdall.state import BudgetLedger, StateStore, estimate_tokens
@@ -43,7 +45,9 @@ def _parser() -> argparse.ArgumentParser:
     rec.add_argument("--tool", required=True)
     rec.add_argument("--target", default="")
     rec.add_argument("--error", default="", help="Fehlersignatur ('-' = stdin)")
-    loop.add_parser("progress", help="Fortschritt melden (Serie zurücksetzen)")
+    prog = loop.add_parser("progress", help="Fortschritt melden (Serie zurücksetzen)")
+    for lp in (rec, prog):
+        lp.add_argument("--session", default="", help="Claude-Session-ID")
 
     st = sub.add_parser("state", help="State Tracker").add_subparsers(
         dest="state_cmd", required=True
@@ -66,6 +70,18 @@ def _parser() -> argparse.ArgumentParser:
     est.add_argument("file", nargs="?", type=Path)
     est.add_argument("--source", default="estimate")
     bu.add_parser("status")
+
+    hk = sub.add_parser("hook", help="Claude-Code-Hook-Adapter (JSON auf stdin)")
+    hk.add_argument("hook_cmd", choices=["post-tool-use", "stop"])
+
+    ins = sub.add_parser("install", help="Hooks einrichten, .heimdall/ und STATE.md anlegen")
+    ins.add_argument(
+        "--scope",
+        choices=["local", "project"],
+        default="local",
+        help="local = .claude/settings.local.json, project = .claude/settings.json",
+    )
+    ins.add_argument("--command", default="uv run heimdall", help="Aufruf-Präfix im Hook")
     return p
 
 
@@ -102,11 +118,45 @@ def _run_gate(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     return result.exit_code
 
 
+def _hook_output(inp: HookInput, args: argparse.Namespace) -> HookOutput:
+    cfg = load_config(find_root(args.root or Path(inp.cwd or Path.cwd())))
+    if args.hook_cmd == "stop":
+        # Gate läuft ohne offene DB, damit parallele Hooks nicht am DuckDB-Lock hängen.
+        n = changed_lines(cfg.gate.diff_base, cfg.root)
+        if n == 0:
+            return ALLOW
+        result = phase_gate(cfg.gate, cfg.trim, cfg.root)
+    con = connect(cfg.db_file)
+    try:
+        ledger = BudgetLedger(con, cfg.token_budget_5h)
+        guard = LoopGuard(con, cfg.loop_threshold, StateStore(con, cfg.state_path, ledger))
+        if args.hook_cmd == "stop":
+            return stop(inp, guard, lambda: n, lambda: result)
+        return post_tool_use(inp, guard, cfg.trim, ledger)
+    finally:
+        con.close()
+
+
+def _run_hook(args: argparse.Namespace) -> int:
+    try:
+        out = _hook_output(HookInput.model_validate_json(sys.stdin.read() or "{}"), args)
+    except Exception as exc:  # Ein Hook darf Claude nie durch einen Absturz blockieren.
+        print(f"heimdall hook: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    if out.stdout:
+        print(out.stdout)
+    if out.stderr:
+        print(out.stderr, file=sys.stderr)
+    return out.exit_code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = _parser().parse_args(argv)
+    if args.cmd == "hook":
+        return _run_hook(args)
     try:
         cfg = load_config(find_root(args.root or Path.cwd()))
         if args.cmd in ("gate", "build-gate", "event-gate"):
@@ -117,6 +167,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 tcfg = tcfg.model_validate({**tcfg.model_dump(), "max_lines": args.max_lines})
             res = trim(_read(args.file), tcfg)
             _emit(args, res, res.text)
+            return 0
+        if args.cmd == "install":
+            inst = install(cfg, args.scope, args.command)
+            _emit(
+                args,
+                inst,
+                f"OK settings={inst.settings_path} changed={inst.settings_changed}"
+                f" gitignore_changed={inst.gitignore_changed} state={inst.state_path}",
+            )
             return 0
         return _run_stateful(args, cfg)
     except (GateError, ValueError) as exc:
@@ -133,12 +192,17 @@ def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
         if args.cmd == "loop":
             guard = LoopGuard(con, cfg.loop_threshold, state)
             if args.loop_cmd == "progress":
-                guard.progress()
+                guard.progress(args.session)
                 print("OK progress")
                 return 0
             error = sys.stdin.read() if args.error == "-" else args.error
             verdict = guard.record(
-                LoopEvent(tool_name=args.tool, target=args.target, error_signature=error)
+                LoopEvent(
+                    tool_name=args.tool,
+                    target=args.target,
+                    error_signature=error,
+                    session=args.session,
+                )
             )
             _emit(
                 args, verdict, f"{verdict.status.value} streak={verdict.streak}/{verdict.threshold}"

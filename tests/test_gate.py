@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -5,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from heimdall.config import GateConfig, TrimConfig
-from heimdall.gate import GateError, phase_gate
+from heimdall.gate import GateError, event_gate, phase_gate
 from heimdall.models import GateVerdict
 
 
@@ -20,6 +21,7 @@ class FakeRunner:
     ):
         self.results = {
             "ls-files": (0, untracked),
+            "rev-parse": (0, "abc123"),
             "ruff": (ruff, "src/a.py:1:1: F401 unused import\n" * 300),
             "pytest": (pytest_rc, "FAILED tests/test_a.py::t - AssertionError"),
             "git": (git_rc, numstat),
@@ -28,7 +30,7 @@ class FakeRunner:
 
     def __call__(self, cmd: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         self.calls.append(list(cmd))
-        key = cmd[1] if cmd[1] == "ls-files" else "git" if cmd[0] == "git" else cmd[2]
+        key = cmd[1] if cmd[1] in self.results else "git" if cmd[0] == "git" else cmd[2]
         rc, out = self.results[key]
         return subprocess.CompletedProcess(list(cmd), rc, out, "fatal: bad" if rc else "")
 
@@ -72,3 +74,16 @@ def test_untracked_files_count_towards_diff(tmp_path: Path) -> None:
     runner = FakeRunner(untracked="new.py\0img.bin\0")
     r = phase_gate(GateConfig(min_changed_lines=15), TrimConfig(), tmp_path, runner)
     assert (r.verdict, r.changed_lines) == (GateVerdict.REVIEW_READY, 20)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git fehlt")
+def test_repo_without_commit_counts_staged_and_untracked(tmp_path: Path) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / "staged.py").write_text("a = 1\n" * 10)
+    (tmp_path / "new.py").write_text("b = 2\n" * 7)
+    git("add", "staged.py")
+    r = event_gate(GateConfig(min_changed_lines=15), tmp_path)
+    assert (r.verdict, r.changed_lines) == (GateVerdict.DIFF_RELEVANT, 17)

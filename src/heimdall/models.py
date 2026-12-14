@@ -17,6 +17,7 @@ class LoopEvent(_Model):
     tool_name: str = Field(min_length=1)
     target: str = ""
     error_signature: str = ""
+    session: str = ""  # Serien sind pro Claude-Session getrennt
 
 
 class LoopStatus(StrEnum):

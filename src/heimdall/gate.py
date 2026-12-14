@@ -47,9 +47,17 @@ def build_gate(
     return GateResult(verdict=GateVerdict.BUILD_OK, checks=checks)
 
 
+def has_head(root: Path, runner: Runner = run_command) -> bool:
+    return runner(["git", "rev-parse", "--verify", "--quiet", "HEAD"], root).returncode == 0
+
+
 def changed_lines(base: str, root: Path, runner: Runner = run_command) -> int:
     """Hinzugefügte + entfernte Zeilen ggü. `base` plus ungetrackte Dateien (Binär = 0)."""
-    proc = runner(["git", "diff", "--numstat", base], root)
+    if base == "HEAD" and not has_head(root, runner):
+        # Repo ohne ersten Commit: nur gestagte + ungetrackte Dateien zählen.
+        proc = runner(["git", "diff", "--cached", "--numstat"], root)
+    else:
+        proc = runner(["git", "diff", "--numstat", base], root)
     if proc.returncode != 0:
         raise GateError(f"git diff fehlgeschlagen: {proc.stderr.strip()[:300]}")
     total = 0

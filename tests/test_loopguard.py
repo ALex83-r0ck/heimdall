@@ -43,3 +43,12 @@ def test_hash_ignores_memory_addresses_and_whitespace() -> None:
     a = LoopEvent(tool_name="Bash", error_signature="obj at 0x7f00aa  failed")
     b = LoopEvent(tool_name="Bash", error_signature="obj at 0x7f11bb failed ")
     assert event_hash(a) == event_hash(b)
+
+
+def test_streaks_are_scoped_per_session(con: duckdb.DuckDBPyConnection) -> None:
+    guard = LoopGuard(con, threshold=2)
+    a = ERR.model_copy(update={"session": "a"})
+    b = ERR.model_copy(update={"session": "b"})
+    guard.record(a)
+    guard.record(b)  # andere Session unterbricht Serie von "a" nicht
+    assert guard.record(a).status is LoopStatus.BLOCKED

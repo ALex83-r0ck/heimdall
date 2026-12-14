@@ -1,5 +1,6 @@
 """Lokale DuckDB-Persistenz (Ledger für State, Budget und LoopGuard)."""
 
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS loop_events (
     hash VARCHAR NOT NULL,
     streak INTEGER NOT NULL
 );
+ALTER TABLE loop_events ADD COLUMN IF NOT EXISTS session VARCHAR DEFAULT '';
 CREATE SEQUENCE IF NOT EXISTS token_seq;
 CREATE TABLE IF NOT EXISTS token_usage (
     id BIGINT PRIMARY KEY DEFAULT nextval('token_seq'),
@@ -54,8 +56,16 @@ def utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def connect(path: Path) -> duckdb.DuckDBPyConnection:
+def connect(path: Path, retries: int = 10, delay: float = 0.2) -> duckdb.DuckDBPyConnection:
+    """Öffnet die DB; wartet kurz, falls ein paralleler Hook-Prozess sie gerade hält."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = duckdb.connect(str(path))
+    for attempt in range(retries):
+        try:
+            con = duckdb.connect(str(path))
+            break
+        except duckdb.IOException:
+            if attempt == retries - 1:
+                raise
+            time.sleep(delay)
     con.execute(SCHEMA)
     return con

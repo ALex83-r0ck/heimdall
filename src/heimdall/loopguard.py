@@ -20,7 +20,9 @@ def _normalize(value: str) -> str:
 
 
 def event_hash(event: LoopEvent) -> str:
-    raw = "\x1f".join(_normalize(p) for p in (event.tool_name, event.target, event.error_signature))
+    raw = "\x1f".join(
+        _normalize(p) for p in (event.session, event.tool_name, event.target, event.error_signature)
+    )
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
@@ -37,22 +39,32 @@ class LoopGuard:
         self._state = state
         self._clock = clock
 
-    def _last(self) -> tuple[str, int] | None:
+    def _last(self, session: str) -> tuple[str, int] | None:
         row = self._con.execute(
-            "SELECT hash, streak FROM loop_events ORDER BY id DESC LIMIT 1"
+            "SELECT hash, streak FROM loop_events WHERE session = ? ORDER BY id DESC LIMIT 1",
+            [session],
         ).fetchone()
         return (str(row[0]), int(row[1])) if row else None
 
     def _insert(self, event: LoopEvent, digest: str, streak: int) -> None:
         self._con.execute(
-            "INSERT INTO loop_events (ts, tool_name, target, error_signature, hash, streak)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            [self._clock(), event.tool_name, event.target, event.error_signature, digest, streak],
+            "INSERT INTO loop_events"
+            " (ts, session, tool_name, target, error_signature, hash, streak)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                self._clock(),
+                event.session,
+                event.tool_name,
+                event.target,
+                event.error_signature,
+                digest,
+                streak,
+            ],
         )
 
     def record(self, event: LoopEvent) -> LoopVerdict:
         digest = event_hash(event)
-        last = self._last()
+        last = self._last(event.session)
         streak = last[1] + 1 if last and last[0] == digest else 1
         self._insert(event, digest, streak)
         status = LoopStatus.BLOCKED if streak >= self._threshold else LoopStatus.OK
@@ -65,6 +77,6 @@ class LoopGuard:
             self._state.render()
         return LoopVerdict(status=status, hash=digest, streak=streak, threshold=self._threshold)
 
-    def progress(self) -> None:
-        """Markiert Fortschritt und setzt die Serie zurück."""
-        self._insert(LoopEvent(tool_name=PROGRESS), PROGRESS, 0)
+    def progress(self, session: str = "") -> None:
+        """Markiert Fortschritt und setzt die Serie der Session zurück."""
+        self._insert(LoopEvent(tool_name=PROGRESS, session=session), PROGRESS, 0)
