@@ -17,8 +17,9 @@ from heimdall.hooks import ALLOW, HookInput, HookOutput, post_tool_use, stop
 from heimdall.installer import install
 from heimdall.loopguard import LoopGuard
 from heimdall.models import GateResult, LoopEvent, LoopStatus
+from heimdall.smart import Compressor
 from heimdall.state import BudgetLedger, StateStore, estimate_tokens
-from heimdall.trim import trim
+from heimdall.telemetry import Telemetry, format_stats
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -39,6 +40,10 @@ def _parser() -> argparse.ArgumentParser:
     t = sub.add_parser("trim", help="Log kürzen (Datei oder stdin)")
     t.add_argument("file", nargs="?", type=Path)
     t.add_argument("--max-lines", type=int)
+    t.add_argument(
+        "--smart", action="store_true", help="Lange Fehler-Logs lokal per Ollama verdichten"
+    )
+    sub.add_parser("stats", help="Bilanz: eingesparte Tokens, Loops, Fallbacks, Gates")
 
     loop = sub.add_parser("loop", help="LoopGuard").add_subparsers(dest="loop_cmd", required=True)
     rec = loop.add_parser("record", help="Event erfassen → OK | BLOCKED")
@@ -103,36 +108,84 @@ def _read(file: Path | None) -> str:
     return file.read_text(encoding="utf-8", errors="replace") if file else sys.stdin.read()
 
 
+def _circuit(cfg: HeimdallConfig) -> Path:
+    return cfg.db_file.parent / "ollama.offline"
+
+
+def _record(
+    cfg: HeimdallConfig,
+    compress: Compressor | None,
+    origin: str,
+    gate: GateResult | None = None,
+) -> None:
+    """Telemetrie ist Beiwerk: ein Fehler hier ändert nie Ausgabe oder Exit-Code."""
+    try:
+        con = connect(cfg.db_file)
+        try:
+            tel = Telemetry(con)
+            if compress is not None:
+                tel.record_trims(compress.results, origin)
+            if gate is not None:
+                tel.record_gate(gate, origin)
+        finally:
+            con.close()
+    except Exception as exc:
+        print(f"heimdall: Telemetrie übersprungen ({type(exc).__name__})", file=sys.stderr)
+
+
 def _run_gate(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     gcfg = cfg.gate
     if getattr(args, "min_lines", None) is not None:
         gcfg = gcfg.model_copy(update={"min_changed_lines": args.min_lines})
     base = getattr(args, "base", None)
+    compress = Compressor.from_config(cfg.trim, cfg.ollama, _circuit(cfg))
     if args.cmd == "build-gate":
-        result = build_gate(gcfg, cfg.trim, cfg.root)
+        result = build_gate(gcfg, cfg.trim, cfg.root, compress=compress)
     elif args.cmd == "event-gate":
         result = event_gate(gcfg, cfg.root, base=base)
     else:
-        result = phase_gate(gcfg, cfg.trim, cfg.root, base=base)
+        result = phase_gate(gcfg, cfg.trim, cfg.root, base=base, compress=compress)
     _emit(args, result, _gate_text(result))
+    _record(cfg, compress, args.cmd, result)
     return result.exit_code
+
+
+def _run_trim(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
+    tcfg = cfg.trim
+    if args.max_lines is not None:
+        tcfg = tcfg.model_validate({**tcfg.model_dump(), "max_lines": args.max_lines})
+    compress = (
+        Compressor.from_config(tcfg, cfg.ollama, _circuit(cfg))
+        if args.smart
+        else Compressor.deterministic(tcfg)
+    )
+    res = compress(_read(args.file))
+    _emit(args, res, res.text)
+    _record(cfg, compress, "trim")
+    return 0
 
 
 def _hook_output(inp: HookInput, args: argparse.Namespace) -> HookOutput:
     cfg = load_config(find_root(args.root or Path(inp.cwd or Path.cwd())))
+    compress = Compressor.from_config(cfg.trim, cfg.ollama, _circuit(cfg))
     if args.hook_cmd == "stop":
         # Gate läuft ohne offene DB, damit parallele Hooks nicht am DuckDB-Lock hängen.
         n = changed_lines(cfg.gate.diff_base, cfg.root)
         if n == 0:
             return ALLOW
-        result = phase_gate(cfg.gate, cfg.trim, cfg.root)
+        result = phase_gate(cfg.gate, cfg.trim, cfg.root, compress=compress)
     con = connect(cfg.db_file)
     try:
         ledger = BudgetLedger(con, cfg.token_budget_5h)
         guard = LoopGuard(con, cfg.loop_threshold, StateStore(con, cfg.state_path, ledger))
+        telemetry = Telemetry(con)
         if args.hook_cmd == "stop":
-            return stop(inp, guard, lambda: n, lambda: result)
-        return post_tool_use(inp, guard, cfg.trim, ledger)
+            out = stop(inp, guard, lambda: n, lambda: result)
+            telemetry.record_gate(result, "hook:stop")
+        else:
+            out = post_tool_use(inp, guard, compress, ledger)
+        telemetry.record_trims(compress.results, f"hook:{args.hook_cmd}")
+        return out
     finally:
         con.close()
 
@@ -162,12 +215,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.cmd in ("gate", "build-gate", "event-gate"):
             return _run_gate(args, cfg)
         if args.cmd == "trim":
-            tcfg = cfg.trim
-            if args.max_lines is not None:
-                tcfg = tcfg.model_validate({**tcfg.model_dump(), "max_lines": args.max_lines})
-            res = trim(_read(args.file), tcfg)
-            _emit(args, res, res.text)
-            return 0
+            return _run_trim(args, cfg)
         if args.cmd == "install":
             inst = install(cfg, args.scope, args.command)
             _emit(
@@ -188,6 +236,11 @@ def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     try:
         ledger = BudgetLedger(con, cfg.token_budget_5h)
         state = StateStore(con, cfg.state_path, ledger)
+
+        if args.cmd == "stats":
+            summary = Telemetry(con).stats(cfg.loop_threshold, ledger)
+            _emit(args, summary, format_stats(summary))
+            return 0
 
         if args.cmd == "loop":
             guard = LoopGuard(con, cfg.loop_threshold, state)

@@ -3,7 +3,6 @@ from typing import Any
 
 import duckdb
 
-from heimdall.config import TrimConfig
 from heimdall.hooks import (
     HookInput,
     HookOutput,
@@ -14,7 +13,10 @@ from heimdall.hooks import (
 )
 from heimdall.loopguard import LoopGuard
 from heimdall.models import CheckResult, GateResult, GateVerdict
+from heimdall.smart import Compressor
 from heimdall.state import StateStore
+
+DET = Compressor.deterministic()
 
 
 def _out(o: HookOutput) -> dict[str, Any]:
@@ -35,8 +37,8 @@ def test_second_identical_failure_stops_claude(
     con: duckdb.DuckDBPyConnection, state: StateStore
 ) -> None:
     guard = LoopGuard(con, 2, state)
-    assert post_tool_use(_failure(), guard, TrimConfig()) == HookOutput()
-    out = _out(post_tool_use(_failure(), guard, TrimConfig()))
+    assert post_tool_use(_failure(), guard, DET) == HookOutput()
+    out = _out(post_tool_use(_failure(), guard, DET))
     assert out["continue"] is False
     assert "LoopGuard" in out["stopReason"] and "ValueError: boom" in out["stopReason"]
     assert len(state.snapshot().blockers) == 1
@@ -50,8 +52,8 @@ def test_identical_file_change_twice_blocks(con: duckdb.DuckDBPyConnection) -> N
         tool_input={"file_path": "a.py", "old_string": "x", "new_string": "y"},
         tool_response={"filePath": "a.py"},
     )
-    assert post_tool_use(edit, guard, TrimConfig()) == HookOutput()
-    assert _out(post_tool_use(edit, guard, TrimConfig()))["continue"] is False
+    assert post_tool_use(edit, guard, DET) == HookOutput()
+    assert _out(post_tool_use(edit, guard, DET))["continue"] is False
 
 
 def test_successful_bash_is_not_a_loop_event() -> None:
@@ -74,7 +76,7 @@ def test_long_bash_output_is_replaced_with_trimmed_version(
         tool_input={"command": "make"},
         tool_response={"stdout": log, "stderr": "", "interrupted": False, "isImage": False},
     )
-    out = _out(post_tool_use(inp, LoopGuard(con, 2), TrimConfig(), state._ledger))
+    out = _out(post_tool_use(inp, LoopGuard(con, 2), DET, state._ledger))
     updated = out["hookSpecificOutput"]["updatedToolOutput"]
     assert out["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
     assert len(updated["stdout"].splitlines()) <= 50
@@ -89,7 +91,7 @@ def test_short_bash_output_untouched(con: duckdb.DuckDBPyConnection) -> None:
         tool_name="Bash",
         tool_response={"stdout": "ok", "stderr": ""},
     )
-    assert post_tool_use(inp, LoopGuard(con, 2), TrimConfig()) == HookOutput()
+    assert post_tool_use(inp, LoopGuard(con, 2), DET) == HookOutput()
 
 
 def test_error_signature_prefers_last_error_line() -> None:
@@ -151,3 +153,20 @@ def test_green_gate_resets_loop_streak(con: duckdb.DuckDBPyConnection) -> None:
 def test_successful_string_response_is_not_a_loop_event() -> None:
     inp = HookInput(hook_event_name="PostToolUse", tool_name="mcp__x__y", tool_response="ok")
     assert to_loop_event(inp) is None
+
+
+def test_stop_uses_ollama_signature_for_loopguard(con: duckdb.DuckDBPyConnection) -> None:
+    def red(excerpt: str) -> GateResult:
+        check = CheckResult(
+            name="pytest",
+            command=["pytest"],
+            exit_code=1,
+            ok=False,
+            excerpt=excerpt,
+            signature="AssertionError: totals differ",
+        )
+        return GateResult(verdict=GateVerdict.BUILD_FAILED, checks=[check])
+
+    guard = LoopGuard(con, 2)
+    assert _out(stop(STOP, guard, lambda: 20, lambda: red("run 1 at 0x1")))["decision"] == "block"
+    assert _out(stop(STOP, guard, lambda: 20, lambda: red("run 2 other text")))["continue"] is False

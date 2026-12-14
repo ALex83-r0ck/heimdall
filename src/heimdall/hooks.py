@@ -12,11 +12,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from heimdall.config import TrimConfig
 from heimdall.loopguard import LoopGuard
 from heimdall.models import GateResult, GateVerdict, LoopEvent, LoopStatus
+from heimdall.smart import Compressor
 from heimdall.state import BudgetLedger, estimate_tokens
-from heimdall.trim import ERROR_RE, trim
+from heimdall.trim import ERROR_RE
 
 FILE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 GATE_TOOL = "heimdall:gate"
@@ -62,12 +62,17 @@ def _target(tool_input: dict[str, Any]) -> str:
     return json.dumps(tool_input, sort_keys=True, default=str)[:300]
 
 
-def to_loop_event(inp: HookInput) -> LoopEvent | None:
-    """Nur Fehler (PostToolUseFailure) und Dateiänderungen zählen, sonst nichts."""
+def to_loop_event(inp: HookInput, signature: str | None = None) -> LoopEvent | None:
+    """Nur Fehler (PostToolUseFailure) und Dateiänderungen zählen, sonst nichts.
+
+    `signature` (normalized_signature aus Ollama) ersetzt die heuristische Fehlersignatur.
+    """
     base = {"tool_name": inp.tool_name or "unknown", "session": inp.session_id}
     if inp.hook_event_name == "PostToolUseFailure":
         return LoopEvent(
-            **base, target=_target(inp.tool_input), error_signature=error_signature(inp.error or "")
+            **base,
+            target=_target(inp.tool_input),
+            error_signature=signature or error_signature(inp.error or ""),
         )
     if inp.tool_name in FILE_TOOLS:
         change = json.dumps(inp.tool_input, sort_keys=True, default=str)
@@ -86,34 +91,43 @@ def _blocked_output(event: LoopEvent, streak: int) -> HookOutput:
     return HookOutput.with_json(**{"continue": False, "stopReason": msg})
 
 
-def _trimmed_bash_output(response: Any, cfg: TrimConfig) -> dict[str, Any] | None:
+def _compressed_bash_output(response: Any, compress: Compressor) -> dict[str, Any] | None:
     if not isinstance(response, dict):
         return None
     updated = dict(response)
-    changed = False
     for key in ("stdout", "stderr"):
         value = response.get(key)
-        if isinstance(value, str) and value:
-            res = trim(value, cfg)
-            if res.trimmed:
-                updated[key] = res.text
-                changed = True
-    return updated if changed else None
+        if isinstance(value, str) and compress.wants(value):
+            updated[key] = compress(value).text
+    return updated if updated != response else None
 
 
 def post_tool_use(
-    inp: HookInput, guard: LoopGuard, trim_cfg: TrimConfig, ledger: BudgetLedger | None = None
+    inp: HookInput, guard: LoopGuard, compress: Compressor, ledger: BudgetLedger | None = None
 ) -> HookOutput:
-    event = to_loop_event(inp)
+    failure = inp.hook_event_name == "PostToolUseFailure"
+    smart = compress(inp.error) if failure and inp.error and compress.wants(inp.error) else None
+    digest = smart.digest if smart else None
+
+    event = to_loop_event(inp, digest.normalized_signature if digest else None)
     if event is not None:
         verdict = guard.record(event)
         if verdict.status is LoopStatus.BLOCKED:
             return _blocked_output(event, verdict.streak)
 
+    if failure:
+        if smart is None or digest is None:
+            return ALLOW
+        # Fehlerausgaben lassen sich nicht ersetzen, nur um die Verdichtung ergänzen.
+        return HookOutput.with_json(
+            hookSpecificOutput={
+                "hookEventName": "PostToolUseFailure",
+                "additionalContext": smart.text,
+            }
+        )
+
     updated = (
-        _trimmed_bash_output(inp.tool_response, trim_cfg)
-        if inp.hook_event_name == "PostToolUse" and inp.tool_name == "Bash"
-        else None
+        _compressed_bash_output(inp.tool_response, compress) if inp.tool_name == "Bash" else None
     )
     if ledger is not None:
         payload = updated if updated is not None else inp.tool_response
@@ -142,7 +156,7 @@ def stop(
         event = LoopEvent(
             tool_name=GATE_TOOL,
             target=failed.name,
-            error_signature=error_signature(failed.excerpt),
+            error_signature=failed.signature or error_signature(failed.excerpt),
             session=inp.session_id,
         )
         verdict = guard.record(event)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from heimdall.config import GateConfig, TrimConfig
 from heimdall.models import CheckResult, GateResult, GateVerdict
-from heimdall.trim import trim
+from heimdall.smart import Compressor
 
 Runner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
 
@@ -25,25 +25,33 @@ def run_command(cmd: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[st
 
 
 def build_gate(
-    cfg: GateConfig, trim_cfg: TrimConfig, root: Path, runner: Runner = run_command
+    cfg: GateConfig,
+    trim_cfg: TrimConfig,
+    root: Path,
+    runner: Runner = run_command,
+    compress: Compressor | None = None,
 ) -> GateResult:
     """Fail-fast: bricht beim ersten roten Check ab und liefert nur den gekürzten Kern."""
+    compress = compress or Compressor.deterministic(trim_cfg)
     checks: list[CheckResult] = []
     for name, cmd in cfg.build_commands.items():
         proc = runner(cmd, root)
-        ok = proc.returncode == 0
+        if proc.returncode == 0:
+            checks.append(CheckResult(name=name, command=list(cmd), exit_code=0, ok=True))
+            continue
         output = "\n".join(p for p in (proc.stdout, proc.stderr) if p).strip()
+        smart = compress(output)
         checks.append(
             CheckResult(
                 name=name,
                 command=list(cmd),
                 exit_code=proc.returncode,
-                ok=ok,
-                excerpt="" if ok else trim(output, trim_cfg).text,
+                ok=False,
+                excerpt=smart.text,
+                signature=smart.digest.normalized_signature if smart.digest else "",
             )
         )
-        if not ok:
-            return GateResult(verdict=GateVerdict.BUILD_FAILED, checks=checks)
+        return GateResult(verdict=GateVerdict.BUILD_FAILED, checks=checks)
     return GateResult(verdict=GateVerdict.BUILD_OK, checks=checks)
 
 
@@ -101,9 +109,10 @@ def phase_gate(
     root: Path,
     runner: Runner = run_command,
     base: str | None = None,
+    compress: Compressor | None = None,
 ) -> GateResult:
     """Stufe 1 vor Stufe 2: ein Review wird nie bei rotem Build freigegeben."""
-    build = build_gate(cfg, trim_cfg, root, runner)
+    build = build_gate(cfg, trim_cfg, root, runner, compress)
     if build.verdict is GateVerdict.BUILD_FAILED:
         return build
     event = event_gate(cfg, root, runner, base)

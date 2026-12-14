@@ -1,9 +1,26 @@
 """Pydantic-V2-Datenmodelle für alle Heimdall-Komponenten."""
 
+import re
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+
+_HEX = re.compile(r"0x[0-9a-fA-F]+")
+_NUM = re.compile(r"\d+")
+_TMP = re.compile(r"(?:/tmp|[A-Za-z]:\\[^\s]*?\\Temp)[^\s'\"]*", re.IGNORECASE)
+_WS = re.compile(r"\s+")
+
+
+def normalize_signature(value: str) -> str:
+    """Entfernt variable Anteile (Adressen, Temp-Pfade, Zahlen/Zeilennummern)."""
+    value = _TMP.sub("<tmp>", _HEX.sub("0x?", value))
+    return _WS.sub(" ", _NUM.sub("#", value)).strip()
+
+
+def _clip(limit: int) -> BeforeValidator:
+    return BeforeValidator(lambda v: v[:limit].strip() if isinstance(v, str) else v)
 
 
 class _Model(BaseModel):
@@ -73,6 +90,7 @@ class CheckResult(_Model):
     exit_code: int
     ok: bool
     excerpt: str = ""
+    signature: str = ""  # normalized_signature aus Ollama, falls verfügbar
 
 
 class GateVerdict(StrEnum):
@@ -107,3 +125,43 @@ class TrimResult(_Model):
     original_lines: int
     kept_lines: int
     trimmed: bool
+
+
+# --- Ollama-Vorauswertung (Phase 3) ----------------------------------------
+
+
+class LogDigest(_Model):
+    """Kompakte Verdichtung eines Logs; Felder gedeckelt (~150 Tokens gesamt)."""
+
+    root_cause: Annotated[str, _clip(240), Field(min_length=1)]
+    location: Annotated[str, _clip(120)] = ""
+    suggested_fix: Annotated[str, _clip(240)] = ""
+    normalized_signature: Annotated[
+        str, _clip(120), AfterValidator(normalize_signature), Field(min_length=1)
+    ]
+
+
+TrimSource = Literal["ollama", "fallback", "deterministic"]
+
+
+class SmartResult(_Model):
+    text: str
+    source: TrimSource
+    raw_chars: int
+    out_chars: int
+    digest: LogDigest | None = None
+    latency_ms: int | None = None
+    fallback_reason: str | None = None
+
+
+class StatsSummary(_Model):
+    logs_processed: int
+    by_source: dict[str, int]
+    raw_chars: int
+    out_chars: int
+    tokens_saved: int
+    avg_ollama_latency_ms: int | None
+    fallback_rate: float | None
+    loops_detected: int
+    gates: dict[str, int]
+    window_tokens: int

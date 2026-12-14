@@ -123,3 +123,30 @@ def test_hook_cli_reads_utf8_stdin(
     monkeypatch.setattr("sys.stdin", stdin)
     assert main(["hook", "post-tool-use"]) == 0
     assert (root / ".heimdall").is_dir()
+
+
+def test_stats_cli_reports_metrics(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import json
+
+    log = project / "log.txt"
+    log.write_text("\n".join(["x"] * 300 + ["ValueError: kaputt"]))
+    # Ollama zeigt auf einen sicher geschlossenen Port → Fallback, Exit 0.
+    (project / "pyproject.toml").write_text(
+        '[tool.heimdall.ollama]\nendpoint = "http://127.0.0.1:9"\ntimeout_s = 1.0\n'
+    )
+    assert main(["--root", str(project), "trim", "--smart", str(log)]) == 0
+    assert "ValueError: kaputt" in capsys.readouterr().out
+    rec = ["--root", str(project), "loop", "record", "--tool", "T", "--error", "e"]
+    main(rec)
+    main(rec)
+    capsys.readouterr()
+
+    assert main(["--root", str(project), "stats"]) == 0
+    out = capsys.readouterr().out
+    assert "Heimdall-Bilanz" in out and "fallback 1" in out
+    assert "Erkannte Loops         1" in out
+
+    assert main(["--root", str(project), "--json", "stats"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["logs_processed"] == 1 and data["fallback_rate"] == 1.0
+    assert data["tokens_saved"] > 0 and data["loops_detected"] == 1

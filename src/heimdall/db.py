@@ -21,6 +21,25 @@ CREATE TABLE IF NOT EXISTS loop_events (
     streak INTEGER NOT NULL
 );
 ALTER TABLE loop_events ADD COLUMN IF NOT EXISTS session VARCHAR DEFAULT '';
+CREATE SEQUENCE IF NOT EXISTS trim_seq;
+CREATE TABLE IF NOT EXISTS trim_events (
+    id BIGINT PRIMARY KEY DEFAULT nextval('trim_seq'),
+    ts TIMESTAMP NOT NULL,
+    origin VARCHAR NOT NULL,
+    source VARCHAR NOT NULL,
+    raw_chars BIGINT NOT NULL,
+    out_chars BIGINT NOT NULL,
+    latency_ms INTEGER,
+    fallback_reason VARCHAR
+);
+CREATE SEQUENCE IF NOT EXISTS gate_seq;
+CREATE TABLE IF NOT EXISTS gate_events (
+    id BIGINT PRIMARY KEY DEFAULT nextval('gate_seq'),
+    ts TIMESTAMP NOT NULL,
+    origin VARCHAR NOT NULL,
+    verdict VARCHAR NOT NULL,
+    changed_lines INTEGER
+);
 CREATE SEQUENCE IF NOT EXISTS token_seq;
 CREATE TABLE IF NOT EXISTS token_usage (
     id BIGINT PRIMARY KEY DEFAULT nextval('token_seq'),
