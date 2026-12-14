@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Heimdall Modkit – lokal-first Orchestrierung (Python, DuckDB, Ollama)"
 readme = "README.md"
 authors = [
-    { name = "ALex83-r0ck", email = "rothe_alexander@t-online.de" }
+    { name = "ALex83-r0ck" }
 ]
 requires-python = ">=3.13"
 dependencies = []
