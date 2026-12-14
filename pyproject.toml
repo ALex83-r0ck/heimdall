@@ -7,7 +7,13 @@ authors = [
     { name = "ALex83-r0ck" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "duckdb>=2.0.1",
+    "pydantic>=2.14.4",
+]
+
+[project.scripts]
+heimdall = "heimdall.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.11.30,<0.12.0"]
