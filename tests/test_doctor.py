@@ -46,7 +46,8 @@ def test_uninstalled_project_warns_with_fixes(project: Path) -> None:
     report = doctor.run(project, _tags(MODEL), home=project)
     levels = _levels(report)
     assert not report.ok
-    assert levels["hooks"] is levels["db"] is levels["state"] is Level.WARN
+    assert levels["hooks"] is Level.WARN
+    assert levels["db"] is levels["state"] is levels["budget"] is Level.OK  # globaler Modus
     assert all(f.fix for f in report.findings if f.level is Level.WARN)
 
 
@@ -104,7 +105,14 @@ def test_cli_json_output(project: Path, capsys: pytest.CaptureFixture[str]) -> N
     code = main(["--root", str(project), "--json", "doctor"])
     data = json.loads(capsys.readouterr().out)
     assert code == 1 and data["ok"] is False
-    assert {f["check"] for f in data["findings"]} == {"config", "ollama", "hooks", "db", "state"}
+    assert {f["check"] for f in data["findings"]} == {
+        "config",
+        "ollama",
+        "hooks",
+        "db",
+        "budget",
+        "state",
+    }
     assert all(f["level"] in ("OK", "WARN") for f in data["findings"])
 
 

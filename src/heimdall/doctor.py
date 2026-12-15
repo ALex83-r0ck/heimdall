@@ -9,7 +9,7 @@ from typing import Any
 import duckdb
 from pydantic import BaseModel
 
-from heimdall.config import HeimdallConfig, load_config
+from heimdall.config import HeimdallConfig, global_dir, load_config
 from heimdall.db import SCHEMA
 from heimdall.initconfig import Fetch, check_model, with_tag
 from heimdall.installer import MARK, heimdall_hooks
@@ -57,7 +57,8 @@ def check_config(root: Path) -> tuple[Finding, HeimdallConfig]:
             _warn(
                 "config",
                 f"Konfiguration ungültig: {detail}",
-                "[tool.heimdall] in pyproject.toml bzw. .heimdall/config.toml korrigieren"
+                "[tool.heimdall] in pyproject.toml, .heimdall/config.toml bzw."
+                f" {global_dir() / 'config.toml'} korrigieren"
                 " (Defaults werden verwendet)",
             ),
             HeimdallConfig(root=root),
@@ -159,7 +160,8 @@ def check_hooks(root: Path, home: Path | None = None) -> Finding:
         return _warn(
             "hooks",
             f"fehlende Hooks: {', '.join(missing)}",
-            "`heimdall install` oder Plugin installieren (`/plugin install heimdall@heimdall`)",
+            "Plugin für alle Projekte installieren (`claude plugin install heimdall@heimdall`)"
+            " oder `heimdall install`",
         )
     return _ok("hooks", f"alle Hooks eingetragen ({', '.join(sorted(found))})")
 
@@ -176,10 +178,26 @@ def _open_read_only(path: Path, retries: int = 10) -> duckdb.DuckDBPyConnection:
 
 
 def check_db(cfg: HeimdallConfig) -> Finding:
-    """Nur lesend prüfen: doctor migriert nichts und legt keine Tabellen an."""
     path = cfg.db_file
     if not path.is_file():
+        if not cfg.managed:
+            return _ok("db", "Projekt nicht eingerichtet, Daten entstehen beim ersten Hook global")
         return _warn("db", f"{path} fehlt", "`heimdall install`")
+    return _inspect_db("db", path)
+
+
+def check_budget(cfg: HeimdallConfig) -> Finding:
+    """Projektübergreifendes Budget."""
+    if not cfg.budget_file.is_file():
+        return _ok("budget", "gemeinsame Budget-DB entsteht beim ersten Hook")
+    found = _inspect_db("budget", cfg.budget_file)
+    if found.level is Level.OK and not (cfg.budget_limit and cfg.budget.weekly_token_limit):
+        found.message += "; ohne Limits keine Ampel (`heimdall init-config --global`)"
+    return found
+
+
+def _inspect_db(check: str, path: Path) -> Finding:
+    """Nur lesend prüfen: doctor migriert nichts und legt keine Tabellen an."""
     try:
         con = _open_read_only(path)
         try:
@@ -194,20 +212,22 @@ def check_db(cfg: HeimdallConfig) -> Finding:
             con.close()
     except duckdb.Error as exc:
         return _warn(
-            "db",
+            check,
             f"DuckDB nicht lesbar: {str(exc).splitlines()[0]}",
             f"Hooks/Prozesse beenden; bei Defekt {path.name} löschen (wird neu angelegt)",
         )
     if missing:
         return _warn(
-            "db",
+            check,
             f"Tabellen fehlen: {', '.join(missing)}",
             "`heimdall install` (migriert das Schema)",
         )
-    return _ok("db", f"DuckDB intakt ({len(REQUIRED_TABLES)} Tabellen)")
+    return _ok(check, f"DuckDB intakt ({len(REQUIRED_TABLES)} Tabellen)")
 
 
 def check_state(cfg: HeimdallConfig) -> Finding:
+    if not cfg.managed:
+        return _ok("state", "Projekt nicht eingerichtet, STATE.md wird nicht gepflegt")
     path = cfg.state_path
     if not path.is_file():
         return _warn("state", f"{path.name} fehlt", "`heimdall install`")
@@ -231,6 +251,7 @@ def run(root: Path, fetch: Fetch | None = None, home: Path | None = None) -> Doc
         check_ollama(cfg, fetch),
         check_hooks(cfg.root, home),
         check_db(cfg),
+        check_budget(cfg),
         check_state(cfg),
     ]
     return DoctorReport(ok=all(f.level is Level.OK for f in findings), findings=findings)

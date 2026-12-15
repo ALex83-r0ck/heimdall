@@ -15,7 +15,7 @@ from typing import Any, NamedTuple, TextIO
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from heimdall import __version__, contract, plan
-from heimdall.config import HeimdallConfig, load_config
+from heimdall.config import HeimdallConfig, is_project, load_config
 from heimdall.delegate import delegate
 from heimdall.gate import gate_text
 from heimdall.loopguard import LoopGuard
@@ -235,7 +235,7 @@ class McpServer:
             if not root.is_absolute():
                 raise ValueError(f"project muss ein absoluter Pfad sein: {project}")
         # Das Gate führt Befehle aus der Projekt-Config aus: nur eingerichtete Projekte zulassen.
-        if not (root / ".heimdall").is_dir():
+        if not is_project(root):
             raise ValueError(
                 f"{root} ist kein Heimdall-Projekt; dort zuerst `heimdall install` ausführen"
             )

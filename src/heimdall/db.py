@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS transcript_cursor (
     context_tokens BIGINT NOT NULL DEFAULT 0,
     updated TIMESTAMP NOT NULL
 );
+ALTER TABLE transcript_cursor ADD COLUMN IF NOT EXISTS project VARCHAR DEFAULT '';
 CREATE TABLE IF NOT EXISTS booked_messages (
     message_id VARCHAR PRIMARY KEY,
     request_id VARCHAR,

@@ -4,38 +4,45 @@ Heimdall Modkit – lokal-first Build- und Orchestrierungs-Toolkit.
 
 ## Quickstart
 
-**1. Installieren** – eine der beiden Varianten:
+**1. Plugin installieren** – einmal, gilt danach für alle Projekte:
 
 ```bash
-# a) CLI global per uv (direkt von GitHub; alternativ: gh repo clone ALex83-r0ck/heimdall && uv tool install ./heimdall)
+claude plugin marketplace add ALex83-r0ck/heimdall
+claude plugin install heimdall@heimdall --scope user
+```
+
+Ab der nächsten Session bucht Heimdall das Token-Budget aller Projekte gemeinsam, stoppt
+Fehler-Loops, kürzt lange Ausgaben und meldet, wenn eine neue Session sinnvoll ist. In den
+Projekten selbst entsteht dabei keine Datei; alles liegt unter `~/.heimdall/`
+(per `HEIMDALL_HOME` verlegbar).
+
+**2. CLI installieren und Limits setzen** (ohne Limits gibt es keine Ampel):
+
+```bash
 uv tool install git+https://github.com/ALex83-r0ck/heimdall
-
-# b) als Claude-Code-Plugin (bringt die Hooks mit; in Claude Code eingeben)
-/plugin marketplace add ALex83-r0ck/heimdall
-/plugin install heimdall@heimdall
+heimdall init-config --global --auto-model   # ~/.heimdall/config.toml, dort budget.* eintragen
+heimdall doctor                              # OK/WARN je Prüfung, mit Handlungsempfehlung
 ```
 
-**2. Im eigenen Projekt einrichten:**
+Es gilt: Defaults < `~/.heimdall/config.toml` < `pyproject.toml` < `.heimdall/config.toml`.
+
+**3. Projekt einrichten (optional)** – für Build-Gate, `STATE.md` und Blocker:
 
 ```bash
-heimdall install --command heimdall --with-claude-md  # Hooks, .heimdall/, STATE.md, Regeln in CLAUDE.md
-heimdall init-config --auto-model                      # kommentierte .heimdall/config.toml, lokales Modell erkennen
-heimdall doctor                                        # OK/WARN je Prüfung, mit Handlungsempfehlung
+heimdall install --no-hooks --with-claude-md   # .heimdall/, STATE.md, Regeln in CLAUDE.md
 ```
 
-Mit dem Plugin (b) bringt das Plugin die Hooks mit: dann `heimdall install --no-hooks
---with-claude-md` verwenden (doctor warnt, falls Hooks doppelt registriert sind).
-`--command heimdall` ist nötig, wenn Heimdall per `uv tool` installiert ist; der Default
-`uv run heimdall` setzt Heimdall als Projekt-Dependency voraus.
+| | jedes Projekt | eingerichtet (`.heimdall/` vorhanden) |
+|---|---|---|
+| Budget, Rollover-Hinweis, LoopGuard, Trimmer | ja | ja |
+| Build-Gate beim Stop, `STATE.md`, Blocker, lokales Routing | nein | ja |
+| Übergabe (`heimdall rollover`) | `~/.heimdall/handoffs/` | `.heimdall/handoff.md` |
 
-**3. Arbeiten:** Die Hooks buchen Token-Budget, stoppen Fehler-Loops und melden, wenn ein
-Rollover sinnvoll ist. Dann:
+In eingerichteten Projekten führt der Stop-Hook die Gate-Befehle aus der Projekt-Config aus. Ein
+fremdes Repo, das schon ein `.heimdall/` mitbringt, vor der ersten Session also prüfen.
 
-```bash
-heimdall rollover      # schreibt .heimdall/handoff.md
-```
-
-…und eine neue Claude-Code-Session mit „Lies .heimdall/handoff.md" starten.
+Ohne Plugin trägt `heimdall install --command heimdall` die Hooks nur im Projekt ein. Beides
+zusammen verarbeitet jedes Ereignis doppelt; `heimdall doctor` warnt davor.
 
 ## Stack
 

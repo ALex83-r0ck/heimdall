@@ -142,11 +142,12 @@ def test_offline_shows_cooldown_and_blocks_pull(cfg: HeimdallConfig) -> None:
 def test_context_gauge_levels(cfg: HeimdallConfig, clock: FakeClock) -> None:
     def gauge(tokens: int, idle_min: int) -> tuple[str, bool]:
         with open_session(cfg) as s:
-            s.con.execute(
+            s.ledger.con.execute(
                 "INSERT OR REPLACE INTO transcript_cursor"
-                " (session, path, offset_bytes, last_assistant_ts, context_tokens, updated)"
-                " VALUES ('s', 'p', 0, ?, ?, ?)",
-                [clock.now - timedelta(minutes=idle_min), tokens, clock.now],
+                " (session, path, offset_bytes, last_assistant_ts, context_tokens,"
+                " updated, project)"
+                " VALUES ('s', 'p', 0, ?, ?, ?, ?)",
+                [clock.now - timedelta(minutes=idle_min), tokens, clock.now, cfg.slug],
             )
         snap = _adapter(cfg, clock=clock).snapshot()
         return snap.context.level, snap.rollover_advised

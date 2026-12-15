@@ -123,6 +123,10 @@ def changed_lines(base: str, root: Path, runner: Runner = run_command) -> int:
     return total + _untracked_lines(root, runner)
 
 
+def in_git_repo(root: Path, runner: Runner = run_command) -> bool:
+    return runner(["git", "rev-parse", "--is-inside-work-tree"], root).returncode == 0
+
+
 def untracked_files(root: Path, runner: Runner = run_command) -> list[str]:
     proc = runner(["git", "ls-files", "--others", "--exclude-standard", "-z"], root)
     if proc.returncode != 0:

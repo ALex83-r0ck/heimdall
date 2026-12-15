@@ -8,6 +8,7 @@ from heimdall.cli import main
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text("[tool.heimdall]\nloop_threshold = 2\n")
+    (tmp_path / ".heimdall").mkdir()
     return tmp_path
 
 
@@ -122,7 +123,7 @@ def test_hook_cli_reads_utf8_stdin(
     stdin = io.TextIOWrapper(io.BytesIO(raw.encode("utf-8")), encoding="cp1252")
     monkeypatch.setattr("sys.stdin", stdin)
     assert main(["hook", "post-tool-use"]) == 0
-    assert (root / ".heimdall").is_dir()
+    assert not (root / ".heimdall").exists()  # nicht eingerichtet: nichts im Projekt anlegen
 
 
 def test_stats_cli_reports_metrics(project: Path, capsys: pytest.CaptureFixture[str]) -> None:

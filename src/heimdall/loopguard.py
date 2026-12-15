@@ -6,6 +6,7 @@ Schwelle erreicht – so greift der Guard auch, wenn Lauf 1 über Ollama und Lau
 über den Fallback lief.
 """
 
+import contextlib
 import hashlib
 import re
 from typing import Literal, NamedTuple
@@ -111,7 +112,9 @@ class LoopGuard:
             matched_by = "both" if by_det and by_sem else "deterministic" if by_det else "semantic"
         if matched_by and streak == t and self._state:
             self._state.add_blocker(self._blocker_text(event, streak), event.session)
-            self._state.render()
+            # Budget-DB gesperrt: STATE.md wird beim nächsten Schreiben nachgezogen.
+            with contextlib.suppress(duckdb.IOException):
+                self._state.render()
         return LoopVerdict(
             status=LoopStatus.BLOCKED if matched_by else LoopStatus.OK,
             hash=det,

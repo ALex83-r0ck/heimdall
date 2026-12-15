@@ -12,12 +12,13 @@ from typing import NamedTuple
 import duckdb
 
 from heimdall import plan
+from heimdall.budgetdb import open_ledger
 from heimdall.config import HeimdallConfig
 from heimdall.db import connect
 from heimdall.gate import Runner, build_gate, phase_gate, run_command
 from heimdall.initconfig import Fetch
 from heimdall.models import GateResult, StatusReport
-from heimdall.rollover import HANDOFF_NAME, current_phase, last_gate, write_handoff
+from heimdall.rollover import current_phase, last_gate, write_handoff
 from heimdall.routing import decide, get_mode, installed_models, role_status
 from heimdall.smart import Compressor
 from heimdall.state import LEVEL_LABEL, BudgetLedger, StateStore, budget_lines
@@ -25,8 +26,8 @@ from heimdall.telemetry import Telemetry
 
 
 class Session(NamedTuple):
-    con: duckdb.DuckDBPyConnection
-    ledger: BudgetLedger
+    con: duckdb.DuckDBPyConnection  # Projekt: LoopGuard, Telemetrie, State
+    ledger: BudgetLedger  # global, öffnet erst bei Bedarf
     state: StateStore
 
 
@@ -37,10 +38,12 @@ _DB_LOCK = threading.RLock()  # GUI: Aktualisierung und Aktionen laufen in mehre
 def open_session(cfg: HeimdallConfig) -> Iterator[Session]:
     with _DB_LOCK:
         con = connect(cfg.db_file)
+        ledger = open_ledger(cfg, con)
         try:
-            ledger = BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
-            yield Session(con, ledger, StateStore(con, cfg.state_path, ledger))
+            state = StateStore(con, cfg.state_path, ledger, managed=cfg.managed)
+            yield Session(con, ledger, state)
         finally:
+            ledger.close()
             con.close()
 
 
@@ -70,7 +73,7 @@ def rollover(cfg: HeimdallConfig, goal: str | None = None, next_step: str | None
             s.con,
             s.state,
             cfg.state_path,
-            cfg.db_file.parent / HANDOFF_NAME,
+            cfg.handoff_file,
             cfg.root,
             cfg.cache,
             goal=goal,

@@ -8,8 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from heimdall.config import HeimdallConfig
-from heimdall.db import connect
-from heimdall.state import BudgetLedger, StateStore
+from heimdall.service import open_session
 
 MARK = "heimdall hook "
 FILE_MATCHER = "Bash|Edit|MultiEdit|Write|NotebookEdit|Agent|Task"
@@ -145,14 +144,9 @@ def install(
 
     if claude_md is not None:
         (cfg.root / "CLAUDE.md").write_bytes(claude_md)  # ohne Newline-Übersetzung
-    con = connect(cfg.db_file)  # legt .heimdall/ samt Schema an
-    try:
-        state = StateStore(
-            con, cfg.state_path, BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
-        )
-        state_path = state.render()
-    finally:
-        con.close()
+    (cfg.root / ".heimdall").mkdir(exist_ok=True)  # ab hier gilt das Projekt als eingerichtet
+    with open_session(cfg) as s:
+        state_path = s.state.render()
 
     return InstallResult(
         settings_path=settings_path,

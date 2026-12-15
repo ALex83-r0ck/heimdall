@@ -117,6 +117,7 @@ def test_parse_amount() -> None:
 
 
 def test_cli_budget_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / ".heimdall").mkdir()
     (tmp_path / "pyproject.toml").write_text(
         "[tool.heimdall.budget]\nlimit_5h = 1000\nweekly_token_limit = 10000\n"
     )
