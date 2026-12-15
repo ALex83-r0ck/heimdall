@@ -2,10 +2,17 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
-## [Unveröffentlicht]
+## [1.2.0] – 2026-12-15
 
 ### Neu
 
+- **Globaler Modus:** Das Plugin wird einmal installiert und gilt für alle Projekte. In nicht
+  eingerichteten Ordnern wirken Budget, Rollover-Hinweis, LoopGuard und Trimmer, ohne dort Dateien
+  anzulegen. Build-Gate, `STATE.md` und Blocker laufen nur in Projekten mit `.heimdall/`.
+- **Gemeinsames Budget** aller Projekte in `~/.heimdall/`. Bisheriger Verbrauch wird übernommen.
+- `~/.heimdall/config.toml` für alle Projekte (`heimdall init-config --global`); Projektwerte haben
+  Vorrang. `HEIMDALL_HOME` verlegt den Ordner.
+- Übergaben ohne Einrichtung liegen in `~/.heimdall/handoffs/`.
 - **`heimdall gui --shortcut`:** Symbol auf dem Desktop und im Startmenü (Windows), Start ohne
   Konsole; Startfehler erscheinen als Meldungsfenster.
 - GUI öffnet außerhalb eines Projekts das zuletzt genutzte; „Projekt wechseln“ listet bekannte Projekte.
@@ -14,6 +21,8 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ### Geändert
 
+- `doctor` prüft zusätzlich das gemeinsame Budget und akzeptiert nicht eingerichtete Projekte.
+- Stop-Hook in eingerichteten Ordnern ohne Git-Repo endet ohne Fehler.
 - GUI neu gestaltet: Ringanzeigen, Verbrauch pro Stunde, Systemschrift, alles ohne Scrollen.
 
 ## [1.1.1] – 2026-12-15

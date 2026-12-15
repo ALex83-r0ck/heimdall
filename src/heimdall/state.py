@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -75,17 +76,32 @@ class BudgetLedger:
 
     def __init__(
         self,
-        con: duckdb.DuckDBPyConnection,
+        con: duckdb.DuckDBPyConnection | Callable[[], duckdb.DuckDBPyConnection],
         budget_5h: int | None = None,
         clock: Clock = utc_now,
         settings: BudgetConfig | None = None,
         tz: tzinfo | None = None,  # None = Systemzeitzone
     ) -> None:
-        self._con = con
+        """`con` als Funktion: die DB wird erst beim ersten Zugriff geöffnet (siehe `close`)."""
+        self._opener = con if callable(con) else None
+        self._open = None if callable(con) else con
         self._tz = tz
         self._settings = settings or BudgetConfig()
         self._budget = self._settings.limit_5h or budget_5h
         self._clock = clock
+
+    @property
+    def con(self) -> duckdb.DuckDBPyConnection:
+        if self._open is None:
+            assert self._opener is not None
+            self._open = self._opener()
+        return self._open
+
+    def close(self) -> None:
+        """Schließt nur eine selbst geöffnete Verbindung."""
+        if self._opener is not None and self._open is not None:
+            self._open.close()
+            self._open = None
 
     def add(
         self,
@@ -100,7 +116,7 @@ class BudgetLedger:
             raise ValueError("tokens muss >= 0 sein")
         if kind not in TOKEN_KINDS:
             raise ValueError(f"kind muss einer von {TOKEN_KINDS} sein")
-        self._con.execute(
+        self.con.execute(
             "INSERT INTO token_usage (ts, tokens, source, estimated, kind) VALUES (?, ?, ?, ?, ?)",
             [ts or self._clock(), tokens, source, estimated, kind],
         )
@@ -119,22 +135,22 @@ class BudgetLedger:
         if used < 0:
             raise ValueError("Verbrauch muss >= 0 sein")
         now = self._clock()
-        row = self._con.execute("SELECT COALESCE(MAX(id), 0) FROM token_usage").fetchone()
+        row = self.con.execute("SELECT COALESCE(MAX(id), 0) FROM token_usage").fetchone()
         last_id = int(row[0]) if row else 0
         measured = self._weighted(self._window_start(window, now), now)
-        self._con.execute(
+        self.con.execute(
             "INSERT OR REPLACE INTO budget_calibration"
             " (window_name, used, offset_tokens, last_id, ts) VALUES (?, ?, ?, ?, ?)",
             [window, used, used - measured, last_id, now],
         )
 
     def clear_calibration(self) -> None:
-        self._con.execute("DELETE FROM budget_calibration")
+        self.con.execute("DELETE FROM budget_calibration")
 
     def _used(self, window: BudgetWindow, now: datetime) -> tuple[int, int]:
         """(Verbrauch, aktiver Offset). Die Kalibrierung verfällt mit ihrem Fenster."""
         start = self._window_start(window, now)
-        row = self._con.execute(
+        row = self.con.execute(
             "SELECT used, offset_tokens, last_id, ts FROM budget_calibration WHERE window_name = ?",
             [window],
         ).fetchone()
@@ -170,7 +186,7 @@ class BudgetLedger:
         )
 
     def _relief_at(self, now: datetime) -> datetime | None:
-        row = self._con.execute(
+        row = self.con.execute(
             "SELECT MIN(ts) FROM token_usage WHERE ts > ? AND ts <= ? AND tokens > 0",
             [now - timedelta(hours=WINDOW_HOURS), now],
         ).fetchone()
@@ -180,7 +196,7 @@ class BudgetLedger:
         weights = self._settings.weights
         cases = " ".join("WHEN ? THEN ?" for _ in weights)
         params: list[object] = [x for k, w in weights.items() for x in (k, w)]
-        row = self._con.execute(
+        row = self.con.execute(
             f"SELECT COALESCE(SUM(tokens * CASE COALESCE(kind, 'input') {cases} ELSE 1.0 END), 0)"
             " FROM token_usage WHERE ts > ? AND ts <= ? AND (? IS NULL OR id <= ?)",
             [*params, start, end, max_id, max_id],
@@ -292,8 +308,12 @@ class StateStore:
         state_file: Path,
         ledger: BudgetLedger,
         clock: Clock = utc_now,
+        *,
+        managed: bool = True,
     ) -> None:
+        """`managed=False`: STATE.md wird nie geschrieben (Projekt nicht eingerichtet)."""
         self._con = con
+        self._managed = managed
         self._file = state_file
         self._ledger = ledger
         self._clock = clock
@@ -380,6 +400,8 @@ class StateStore:
 
     def render(self) -> Path:
         """Ersetzt den verwalteten Block in STATE.md; übriger Inhalt bleibt unberührt."""
+        if not self._managed:
+            return self._file
         block = self.render_block()
         text = self._file.read_text(encoding="utf-8") if self._file.exists() else "# STATE\n"
         start, end = text.find(BEGIN), text.find(END)

@@ -12,7 +12,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from heimdall import __version__, doctor, plan
-from heimdall.config import HeimdallConfig, load_config
+from heimdall.config import HeimdallConfig, is_project, load_config
 from heimdall.db import Clock, utc_now
 from heimdall.delegate import delegate
 from heimdall.gate import gate_text
@@ -117,7 +117,7 @@ def _percent(pct: float | None) -> float:
 
 def check_project(root: Path) -> Path:
     root = root.expanduser().resolve()
-    if not (root / ".heimdall").is_dir():
+    if not is_project(root):
         raise ValueError(f"{root} ist kein Heimdall-Projekt (dort zuerst `heimdall install`)")
     return root
 
@@ -169,7 +169,7 @@ class StateAdapter:
             mode = get_mode(s.con)
             gate = last_gate(s.con)
             stats = Telemetry(s.con).stats(cfg.loop_threshold, s.ledger)
-            session = latest_context(s.con)
+            session = latest_context(s.ledger.con, cfg.slug)
         context = evaluate(session, now, cfg.cache) if session else None
         budget, week = snap.budget, snap.budget.weekly
         assert week is not None  # der Ledger liefert das Wochenfenster immer

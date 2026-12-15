@@ -1,17 +1,16 @@
 """Cache- & Context-Wächter und State-Rollover (`.heimdall/handoff.md`)."""
 
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 
 import duckdb
 
-from heimdall.config import CacheConfig
+from heimdall.config import CacheConfig, HeimdallConfig
 from heimdall.gate import Runner, run_command
 from heimdall.models import ContextStatus, LastGate, SessionContext
 from heimdall.state import BEGIN, END, StateStore, budget_lines
-
-HANDOFF_NAME = "handoff.md"
 
 
 def evaluate(ctx: SessionContext, now: datetime, cfg: CacheConfig) -> ContextStatus:
@@ -41,11 +40,16 @@ def evaluate(ctx: SessionContext, now: datetime, cfg: CacheConfig) -> ContextSta
     )
 
 
-def rollover_advice(status: ContextStatus) -> str:
+def rollover_advice(status: ContextStatus, cfg: HeimdallConfig | None = None) -> str:
+    command, target = "uv run heimdall rollover", ".heimdall/handoff.md"
+    if cfg is not None and not cfg.managed:
+        # Ohne Einrichtung gibt es im Projekt kein `heimdall`: genau diese Installation aufrufen.
+        python, root = Path(sys.executable).as_posix(), cfg.root.resolve().as_posix()
+        command = f'"{python}" -m heimdall --root "{root}" rollover'
+        target = cfg.handoff_file.as_posix()
     return (
         f"Heimdall: Rollover empfohlen – {status.reason}. "
-        "`uv run heimdall rollover` ausführen und neue Session mit "
-        "„Lies .heimdall/handoff.md“ starten."
+        f"`{command}` ausführen und neue Session mit „Lies {target}“ starten."
     )
 
 

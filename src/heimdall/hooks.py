@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from heimdall import contract
-from heimdall.config import BudgetConfig
+from heimdall.config import BudgetConfig, HeimdallConfig
 from heimdall.loopguard import LoopGuard
 from heimdall.models import (
     BudgetStatus,
@@ -90,12 +90,13 @@ def to_loop_event(inp: HookInput, semantic: str | None = None) -> LoopEvent | No
     return None
 
 
-def _blocked_output(event: LoopEvent, streak: int) -> HookOutput:
+def _blocked_output(event: LoopEvent, streak: int, managed: bool = True) -> HookOutput:
+    noted = "Blocker in STATE.md eingetragen – bitte" if managed else "Bitte"
+    reset = f" (Reset: `heimdall loop progress --session {event.session}`)" if managed else ""
     msg = (
         f"Heimdall LoopGuard: {event.tool_name} @ {event.target or '-'} "
         f"{streak}× ohne Fortschritt ({event.error_signature[:160]}). "
-        "Blocker in STATE.md eingetragen – bitte Ansatz prüfen und manuell fortsetzen "
-        f"(Reset: `heimdall loop progress --session {event.session}`)."
+        f"{noted} Ansatz prüfen und manuell fortsetzen{reset}."
     )
     return HookOutput.with_json(**{"continue": False, "stopReason": msg})
 
@@ -132,7 +133,10 @@ def post_tool_use(
     guard: LoopGuard,
     compress: Compressor,
     budget: BudgetConfig | None = None,
+    *,
+    managed: bool = True,
 ) -> HookOutput:
+    """`managed=False` (Projekt nicht eingerichtet): nur LoopGuard und Trimmer."""
     failure = inp.hook_event_name == "PostToolUseFailure"
     smart = compress(inp.error) if failure and inp.error and compress.wants(inp.error) else None
     digest = smart.digest if smart else None
@@ -141,7 +145,7 @@ def post_tool_use(
     if event is not None:
         verdict = guard.record(event)
         if verdict.status is LoopStatus.BLOCKED:
-            return _blocked_output(event, verdict.streak)
+            return _blocked_output(event, verdict.streak, managed)
 
     if failure:
         if smart is None or digest is None:
@@ -154,7 +158,7 @@ def post_tool_use(
             }
         )
 
-    if inp.tool_name in AGENT_TOOLS:
+    if inp.tool_name in AGENT_TOOLS and managed:  # fremde Agents kennen den Vertrag nicht
         compact, result = _compact_agent_output(inp.tool_response, budget or BudgetConfig())
         if compact is None or result is None:
             return ALLOW
@@ -222,13 +226,16 @@ def _routing_advice(route: RoutingDecision) -> str:
 
 
 def user_prompt_submit(
-    context: ContextStatus | None, budget: BudgetStatus, route: RoutingDecision | None = None
+    context: ContextStatus | None,
+    budget: BudgetStatus,
+    route: RoutingDecision | None = None,
+    cfg: HeimdallConfig | None = None,
 ) -> HookOutput:
     """Vor jedem Prompt: Rollover-Warnung (Kontext/Cache), Budget-Ampel und Routing."""
     user: list[str] = []
     claude: list[str] = []
     if context is not None and context.rollover:
-        advice = rollover_advice(context)
+        advice = rollover_advice(context, cfg)
         user.append(advice)
         claude.append(advice + " Weise den Nutzer kurz darauf hin.")
     if budget.effective_status != "green":

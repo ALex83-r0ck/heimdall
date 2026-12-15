@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 8 – Globaler Modus (geplant, noch kein Code; Details: PLAN.md)
+Phase 8 – Globaler Modus (umgesetzt, Merge und Plugin-Update auf 1.2.0 offen)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -24,7 +24,7 @@ Phase 8 – Globaler Modus (geplant, noch kein Code; Details: PLAN.md)
 | 5 | Exakte Dedup, doctor, Plugin/CLAUDE.md-Template, init-config | ✅ |
 | 6 | Wochenbudget, Routing, delegate/review --local, Desktop-MCP (Details: PLAN.md) | ✅ |
 | 7 | KivyMD-GUI, E2E-Harness, Release v1.1.0 (Details: PLAN.md) | ✅ |
-| 8 | Globaler Modus: ein Plugin für alle Projekte (Details: PLAN.md) | ⏳ |
+| 8 | Globaler Modus: ein Plugin für alle Projekte (Details: PLAN.md) | ✅ |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -90,10 +90,13 @@ Phase 8 – Globaler Modus (geplant, noch kein Code; Details: PLAN.md)
 - Update-Prüfung (GitHub-API) nur auf Klick
 - Dashboard-Nachtrag (2026-12-15): `heimdall gui --shortcut`, Start über das Basis-`pythonw` (venv-Starter öffnet sonst ein Terminal), Neugestaltung mit angedocktem Monitor (`gui/theme.py`, beide Ansichten lesen App-Properties), Projektliste in `%LOCALAPPDATA%/Heimdall/gui.json`, Delegation in der GUI
 - Hooks kommen in diesem Repo nur noch vom Plugin (settings-Einträge am 2026-12-15 entfernt); doppelt registriert zählte ein Fehler 2× und erzeugte falsche Blocker
-- Achtung Phase 8: `~/.heimdall/` lässt das Home-Verzeichnis in `check_project` (GUI) und im MCP-Server wie ein eingerichtetes Projekt aussehen → dort ausschließen
+- Phase 8: „eingerichtet“ = eigenes `.heimdall/` (`config.is_project`, schließt das globale `~/.heimdall` aus); sonst Daten unter `~/.heimdall/projects/<name-hash>/`, kein Gate, kein STATE.md, kein Sub-Agent-Vertrag, kein Routing
+- Budget, Dedup und Transcript-Cursor global (`budgetdb.py`): DB öffnet erst bei Zugriff; gesperrt → Hook überspringt nach max. ~2 s, der nächste bucht nach. `ingest` läuft in einer Transaktion
+- Verbrauch aus Projekt-DBs (≤1.1.1) wird inkrementell übernommen, Marker über feste `db_id` (Pfad wäre bei verschobenen Ordnern falsch)
+- Offen: GUI und MCP arbeiten weiter nur mit eingerichteten Projekten
 
 ## Nächster Schritt
-Phase 8 laut PLAN.md umsetzen: Heimdall einmal global als Plugin, nichts pro Projekt einrichten oder anlegen. Danach 5h-Limit (vorläufig 4M) an `/usage` nachkalibrieren (Woche 28M, Reset Do 16:00). Zurückgestellt: Lizenz, Linux/macOS.
+Branch `feat/global-mode` mergen, Plugin auf 1.2.0 mit Scope `user` installieren. Danach 5h-Limit (vorläufig 4M) an `/usage` nachkalibrieren (Woche 28M, Reset Do 16:00). Zurückgestellt: Lizenz, Linux/macOS.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)
@@ -111,11 +114,12 @@ Phase 8 laut PLAN.md umsetzen: Heimdall einmal global als Plugin, nichts pro Pro
 - 2026-12-15 14:47 – Rollover → handoff.md (1582 Zeichen)
 - 2026-12-15 16:51 – Rollover → handoff.md (1355 Zeichen)
 - 2026-12-15 16:53 – Rollover → handoff.md (1192 Zeichen)
+- 2026-12-15 17:20 – Rollover → handoff.md (1509 Zeichen)
 
 ### Token-Budget (5h)
-- Ampel: GRÜN – genutzt 851.1k / 4.00M (21%), verbleibend 3.15M
-- Woche: GRÜN – genutzt 3.88M / 28.00M (14%), verbleibend 24.12M, Reset Do 17.12. 16:00
-- Burn-Rate: 633.7k/h (Pace 800.0k/h), erschöpft in ~5.0 h
-- Stundenscheiben (alt→neu): 0 | 0 | 217.5k | 0 | 633.7k
+- Ampel: GRÜN – genutzt 982.8k / 4.00M (25%), verbleibend 3.02M
+- Woche: GRÜN – genutzt 4.01M / 28.00M (14%), verbleibend 23.99M, Reset Do 17.12. 16:00
+- Burn-Rate: 765.3k/h (Pace 800.0k/h), erschöpft in ~3.9 h
+- Stundenscheiben (alt→neu): 0 | 0 | 217.5k | 0 | 765.3k
 - Empfehlung: max_parallel_agents=3
 <!-- heimdall:end -->

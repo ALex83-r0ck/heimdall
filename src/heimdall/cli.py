@@ -10,6 +10,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import duckdb
 from pydantic import BaseModel
 
 from heimdall import contract, doctor, gui
@@ -23,6 +24,7 @@ from heimdall.gate import (
     changed_lines,
     event_gate,
     gate_text,
+    in_git_repo,
     phase_gate,
 )
 from heimdall.gui import projects
@@ -34,15 +36,15 @@ from heimdall.loopguard import LoopGuard
 from heimdall.mcp import McpServer
 from heimdall.models import (
     BudgetStatus,
-    ContextStatus,
     GateResult,
     LoopEvent,
     LoopStatus,
     ModelsReport,
     RoutingDecision,
+    SessionContext,
 )
 from heimdall.review import format_review, review_local
-from heimdall.rollover import HANDOFF_NAME, evaluate, rollover_advice, write_handoff
+from heimdall.rollover import evaluate, rollover_advice, write_handoff
 from heimdall.routing import (
     ROUTING_MODES,
     decide,
@@ -57,7 +59,6 @@ from heimdall.service import format_status, open_session, status
 from heimdall.smart import Compressor
 from heimdall.state import (
     BudgetLedger,
-    StateStore,
     budget_lines,
     estimate_tokens,
     parse_amount,
@@ -163,6 +164,12 @@ def _parser() -> argparse.ArgumentParser:
 
     sub.add_parser("doctor", help="Installation prüfen (Config, Ollama, Hooks, DB, STATE.md)")
     ic = sub.add_parser("init-config", help="Kommentierte .heimdall/config.toml mit Defaults")
+    ic.add_argument(
+        "--global",
+        dest="global_",
+        action="store_true",
+        help="~/.heimdall/config.toml für alle Projekte statt der Projektdatei",
+    )
     ic.add_argument("--force", action="store_true", help="vorhandene Datei überschreiben")
     ic.add_argument(
         "--auto-model",
@@ -256,48 +263,66 @@ def _run_trim(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     return 0
 
 
+def _changes(cfg: HeimdallConfig) -> int:
+    """Geänderte Zeilen; ohne Einrichtung oder Git-Repo läuft kein Gate."""
+    if not cfg.managed:
+        return 0
+    try:
+        return changed_lines(cfg.gate.diff_base, cfg.root)
+    except GateError:
+        if in_git_repo(cfg.root):
+            raise
+        return 0
+
+
 def _hook_output(inp: HookInput, args: argparse.Namespace) -> HookOutput:
     cfg = load_config(find_root(args.root or Path(inp.cwd or Path.cwd())))
     compress = Compressor.from_config(cfg.trim, cfg.ollama, cfg.circuit_file)
-    prompt: tuple[ContextStatus | None, BudgetStatus] | None = None
-    result: GateResult | None = None
+    gate: GateResult | None = None
     n = 0
     if args.hook_cmd == "stop":
         # Gate läuft ohne offene DB, damit parallele Hooks nicht am DuckDB-Lock hängen.
-        n = changed_lines(cfg.gate.diff_base, cfg.root)
+        n = _changes(cfg)
         if n:
-            result = phase_gate(cfg.gate, cfg.trim, cfg.root, compress=compress)
-    con = connect(cfg.db_file)
-    try:
-        ledger = BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
-        guard = LoopGuard(con, cfg.loop_threshold, StateStore(con, cfg.state_path, ledger))
-        telemetry = Telemetry(con)
-        context = None
-        if inp.transcript_path and args.hook_cmd in ("stop", "user-prompt-submit"):
-            # Echte Usage (inkl. Cache-Read/Write) ins 5h-Ledger buchen.
-            context = ingest(con, ledger, inp.session_id, Path(inp.transcript_path))
-        if args.hook_cmd == "stop":
-            if result is None:
-                return ALLOW
-            gate = result
-            out = stop(inp, guard, lambda: n, lambda: gate)
-            telemetry.record_gate(gate, "hook:stop")
-        elif args.hook_cmd == "user-prompt-submit":
-            cstat = evaluate(context, utc_now(), cfg.cache) if context else None
-            prompt, mode = (cstat, ledger.status()), get_mode(con)
-        else:
-            out = post_tool_use(inp, guard, compress, cfg.budget)
-        if prompt is None:
-            telemetry.record_trims(compress.results, f"hook:{args.hook_cmd}")
+            gate = phase_gate(cfg.gate, cfg.trim, cfg.root, compress=compress)
+    with open_session(cfg) as s:
+        telemetry = Telemetry(s.con)
+        guard = LoopGuard(s.con, cfg.loop_threshold, s.state if cfg.managed else None)
+        if args.hook_cmd == "post-tool-use":
+            out = post_tool_use(inp, guard, compress, cfg.budget, managed=cfg.managed)
+            telemetry.record_trims(compress.results, "hook:post-tool-use")
             return out
-    finally:
-        con.close()
+        context: SessionContext | None = None
+        budget: BudgetStatus | None = None
+        try:
+            if inp.transcript_path:
+                # Echte Usage (inkl. Cache-Read/Write) ins gemeinsame Budget buchen.
+                transcript = Path(inp.transcript_path)
+                context = ingest(
+                    s.ledger.con, s.ledger, inp.session_id, transcript, project=cfg.slug
+                )
+            if args.hook_cmd == "user-prompt-submit":
+                budget = s.ledger.status()
+        except duckdb.IOException:
+            pass  # Budget-DB durch andere Sessions belegt: der nächste Hook bucht alles nach
+        if args.hook_cmd == "stop":
+            if gate is None:
+                return ALLOW
+            result = gate
+            out = stop(inp, guard, lambda: n, lambda: result)
+            telemetry.record_gate(result, "hook:stop")
+            telemetry.record_trims(compress.results, "hook:stop")
+            return out
+        mode = get_mode(s.con)
+    if budget is None:
+        return ALLOW
+    cstat = evaluate(context, utc_now(), cfg.cache) if context else None
     route: RoutingDecision | None = None
-    level = prompt[1].effective_status
-    if wants_local(mode, level):  # Ollama nur fragen, wenn lokal geroutet werden soll
+    level = budget.effective_status
+    if cfg.managed and wants_local(mode, level):  # Ollama nur fragen, wenn lokal geroutet wird
         installed = installed_models(cfg.ollama, circuit=cfg.circuit_file)
         route = decide(mode, level, role_status(cfg.ollama, installed))
-    return user_prompt_submit(*prompt, route)
+    return user_prompt_submit(cstat, budget, route, cfg)
 
 
 def _run_hook(args: argparse.Namespace) -> int:
@@ -327,15 +352,14 @@ def _run_mcp(args: argparse.Namespace) -> int:
 
 def _run_gui(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     # Ohne --root und außerhalb eines Projekts: zuletzt geöffnetes Projekt.
-    is_project = (cfg.root / ".heimdall").is_dir()
-    root = cfg.root if args.root or is_project else None
+    root = cfg.root if args.root or cfg.managed else None
     if not args.shortcut:
         gui.launch(root)
         return 0
     if not gui.available():
         raise ValueError(gui.MISSING_EXTRA)
     links = create_shortcuts()
-    if is_project:
+    if cfg.managed:
         projects.remember(cfg.root)
     print("\n".join(f"OK {link}" for link in links))
     return 0
@@ -392,7 +416,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd == "init-config":
         try:
             ic_res = init_config(
-                find_root(args.root or Path.cwd()), force=args.force, auto_model=args.auto_model
+                find_root(args.root or Path.cwd()),
+                force=args.force,
+                auto_model=args.auto_model,
+                global_=args.global_,
             )
         except ValueError as exc:
             print(f"heimdall: {exc}", file=sys.stderr)
@@ -459,21 +486,19 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
-    con = connect(cfg.db_file)
-    try:
-        ledger = BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
-        state = StateStore(con, cfg.state_path, ledger)
+    with open_session(cfg) as session:
+        con, ledger, state = session
 
         if args.cmd == "rollover":
             if args.check:
-                ctx = latest_context(con)
+                ctx = latest_context(ledger.con, cfg.slug)
                 if ctx is None:
                     print("Kein Transkript erfasst (Hooks installiert?)")
                     return 0
                 cstat = evaluate(ctx, utc_now(), cfg.cache)
-                _emit(args, cstat, rollover_advice(cstat) if cstat.rollover else cstat.reason)
+                _emit(args, cstat, rollover_advice(cstat, cfg) if cstat.rollover else cstat.reason)
                 return 2 if cstat.rollover else 0
-            handoff_path = cfg.db_file.parent / HANDOFF_NAME
+            handoff_path = cfg.handoff_file
             text = write_handoff(
                 con,
                 state,
@@ -529,8 +554,10 @@ def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
                         raise ValueError(f"kein offener Blocker #{args.id}")
             if args.state_cmd == "show":
                 _emit(args, state.snapshot(), state.render_block())
-            else:
+            elif cfg.managed:
                 print(f"OK {state.render()}")
+            else:
+                print("OK gespeichert (STATE.md erst nach `heimdall install`)")
             return 0
 
         # budget (ohne Unterbefehl = status)
@@ -544,8 +571,6 @@ def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
         state.render()  # Budget-Block in STATE.md aktualisieren
         _emit(args, s, "\n".join(["Heimdall-Budget (5h + Woche)", *budget_lines(s)]))
         return 0
-    finally:
-        con.close()
 
 
 if __name__ == "__main__":

@@ -81,6 +81,7 @@ def test_config_sections_from_toml(tmp_path: Path) -> None:
 
 
 def test_budget_cli_json_and_state(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / ".heimdall").mkdir()
     import json
 
     (tmp_path / "pyproject.toml").write_text("[tool.heimdall.budget]\nlimit_5h = 1000\n")

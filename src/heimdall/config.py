@@ -1,11 +1,43 @@
-"""Konfiguration aus `[tool.heimdall]` in pyproject.toml."""
+"""Konfiguration: Defaults < `~/.heimdall/config.toml` < pyproject.toml < `.heimdall/config.toml`.
 
+Ein Projekt gilt als eingerichtet, wenn es ein eigenes `.heimdall/` hat. Ohne Einrichtung legt
+Heimdall dort nichts ab; alle Daten liegen dann unter `~/.heimdall/projects/<projekt>/`.
+"""
+
+import hashlib
+import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Any, Self
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+def global_dir() -> Path:
+    """`~/.heimdall`, per HEIMDALL_HOME verlegbar."""
+    custom = os.environ.get("HEIMDALL_HOME")
+    return Path(custom) if custom else Path.home() / ".heimdall"
+
+
+def is_project(root: Path) -> bool:
+    """Eingerichtet? Der globale Ordner macht das Home-Verzeichnis nicht zum Projekt.
+
+    `~/.heimdall` zählt auch dann nicht, wenn HEIMDALL_HOME woanders hinzeigt.
+    """
+    local = root / ".heimdall"
+    if not local.is_dir():
+        return False
+    return local.resolve() not in (global_dir().resolve(), (Path.home() / ".heimdall").resolve())
+
+
+def project_slug(root: Path) -> str:
+    """Lesbarer, eindeutiger Ordnername je Projektpfad."""
+    path = root.resolve()
+    digest = hashlib.sha256(os.path.normcase(path).encode()).hexdigest()[:8]
+    name = re.sub(r"[^\w-]+", "-", path.name).strip("-")[:40]
+    return f"{name or 'projekt'}-{digest}"
 
 
 class _Config(BaseModel):
@@ -147,8 +179,31 @@ class HeimdallConfig(_Config):
         return self.budget.limit_5h or self.token_budget_5h
 
     @property
+    def managed(self) -> bool:
+        """Eingerichtetes Projekt: nur hier laufen Build-Gate, STATE.md und Blocker."""
+        return is_project(self.root)
+
+    @property
+    def slug(self) -> str:
+        return project_slug(self.root)
+
+    @property
     def db_file(self) -> Path:
+        """LoopGuard, Telemetrie und State des Projekts."""
+        if not self.managed:
+            return global_dir() / "projects" / self.slug / "heimdall.duckdb"
         return self.db_path if self.db_path.is_absolute() else self.root / self.db_path
+
+    @property
+    def budget_file(self) -> Path:
+        """Gemeinsames Budget aller Projekte."""
+        return global_dir() / "heimdall.duckdb"
+
+    @property
+    def handoff_file(self) -> Path:
+        if self.managed:
+            return self.db_file.parent / "handoff.md"
+        return global_dir() / "handoffs" / f"{self.slug}.md"
 
     @property
     def circuit_file(self) -> Path:
@@ -161,10 +216,14 @@ class HeimdallConfig(_Config):
 
 
 def find_root(start: Path) -> Path:
-    """Nächstes Verzeichnis mit pyproject.toml, sonst `start`."""
+    """Nächstes Verzeichnis mit pyproject.toml, sonst mit `.heimdall`/`.git`, sonst `start`."""
     start = start.resolve()
-    for candidate in (start, *start.parents):
+    folders = (start, *start.parents)
+    for candidate in folders:
         if (candidate / "pyproject.toml").is_file():
+            return candidate
+    for candidate in folders:
+        if is_project(candidate) or (candidate / ".git").exists():
             return candidate
     return start
 
@@ -179,15 +238,28 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def load_global() -> dict[str, Any]:
+    path = global_dir() / "config.toml"
+    if not path.is_file():
+        return {}
+    with path.open("rb") as fh:
+        return tomllib.load(fh)
+
+
 def load_config(root: Path, *, include_local: bool = True) -> HeimdallConfig:
-    """`[tool.heimdall]` aus pyproject.toml, überschrieben von lokaler `.heimdall/config.toml`."""
-    data: dict[str, Any] = {}
+    """Global < `[tool.heimdall]` aus pyproject.toml < lokale `.heimdall/config.toml`."""
+    data = load_global()
+    managed = is_project(root)
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
-        with pyproject.open("rb") as fh:
-            data = tomllib.load(fh).get("tool", {}).get("heimdall", {})
+        try:
+            with pyproject.open("rb") as fh:
+                data = _merge(data, tomllib.load(fh).get("tool", {}).get("heimdall", {}))
+        except tomllib.TOMLDecodeError:
+            if managed:  # fremde, gerade kaputte Dateien sollen dort keinen Hook stören
+                raise
     local = root / ".heimdall" / "config.toml"
-    if include_local and local.is_file():
+    if include_local and managed and local.is_file():
         with local.open("rb") as fh:
             data = _merge(data, tomllib.load(fh))
     return HeimdallConfig.model_validate({**data, "root": root})

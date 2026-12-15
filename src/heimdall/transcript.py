@@ -191,13 +191,24 @@ def ingest(
     session: str,
     path: Path,
     clock: Clock = utc_now,
+    project: str = "",
 ) -> SessionContext:
+    """Bucht in einer Transaktion: Cursor und Verbrauch passen auch nach einem Abbruch zusammen."""
     now = clock()
-    con.execute("DELETE FROM booked_messages WHERE booked < ?", [now - DEDUP_RETENTION])
-    booked, context, last_ts, _ = _ingest_file(con, ledger, session, session, path, now, False)
-    for sub in subagent_transcripts(path):
-        n, *_ = _ingest_file(con, ledger, session, f"{session}#{sub.stem}", sub, now, True)
-        booked += n
+    con.begin()
+    try:
+        con.execute("DELETE FROM booked_messages WHERE booked < ?", [now - DEDUP_RETENTION])
+        booked, context, last_ts, _ = _ingest_file(con, ledger, session, session, path, now, False)
+        for sub in subagent_transcripts(path):
+            n, *_ = _ingest_file(con, ledger, session, f"{session}#{sub.stem}", sub, now, True)
+            booked += n
+        con.execute(
+            "UPDATE transcript_cursor SET project = ? WHERE session = ?", [project, session]
+        )
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
     return SessionContext(
         session=session,
         context_tokens=context,
@@ -206,10 +217,15 @@ def ingest(
     )
 
 
-def latest_context(con: duckdb.DuckDBPyConnection) -> SessionContext | None:
+def latest_context(
+    con: duckdb.DuckDBPyConnection, project: str | None = None
+) -> SessionContext | None:
+    """Zuletzt aktive Session, mit `project` nur die dieses Projekts."""
     row = con.execute(
         "SELECT session, context_tokens, last_assistant_ts FROM transcript_cursor"
-        " WHERE session NOT LIKE '%#%' ORDER BY updated DESC LIMIT 1"
+        " WHERE session NOT LIKE '%#%' AND (? IS NULL OR project = ?)"
+        " ORDER BY updated DESC LIMIT 1",
+        [project, project],
     ).fetchone()
     if not row:
         return None

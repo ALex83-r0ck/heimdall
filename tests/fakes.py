@@ -61,6 +61,7 @@ def make_project(root: Path, extra: str = "") -> HeimdallConfig:
         "[tool.heimdall]\n" + extra + f"\n[tool.heimdall.gate.build_commands]\ncheck = {command}\n",
         encoding="utf-8",
     )
+    (root / ".heimdall").mkdir(exist_ok=True)  # eingerichtetes Projekt
     (root / ".gitignore").write_text(".heimdall/\n", encoding="utf-8")
     (root / "calc.py").write_bytes(b"def add(a, b):\n    return a - b\n")
     git(root, "init", "-q")

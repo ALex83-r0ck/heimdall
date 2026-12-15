@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from heimdall.config import HeimdallConfig, OllamaConfig, load_config
+from heimdall.config import HeimdallConfig, OllamaConfig, global_dir, load_config, load_global
 from heimdall.smart import http_get_json
 
 # (url, timeout_s) -> JSON-Antwort; austauschbar für Tests.
@@ -182,11 +182,20 @@ def _table(path: str, values: dict[str, Any], active: dict[str, Any]) -> list[st
     return lines
 
 
-def render_config(active: dict[str, Any] | None = None) -> str:
-    defaults = HeimdallConfig().model_dump(exclude={"root"})
+GLOBAL_COMMENT = (
+    "Heimdall – globale Konfiguration für alle Projekte (Projektwerte haben Vorrang).\n"
+    "Alle Werte sind die Defaults; zum Ändern Zeile einkommentieren."
+)
+
+
+def render_config(active: dict[str, Any] | None = None, *, global_: bool = False) -> str:
+    # Pfade sind projektbezogen und haben in der globalen Datei nichts zu suchen.
+    hidden = {"root", "db_path", "state_file"} if global_ else {"root"}
+    defaults = HeimdallConfig().model_dump(exclude=hidden)
     top = {k: v for k, v in defaults.items() if not isinstance(v, dict)}
     tables = {k: v for k, v in defaults.items() if isinstance(v, dict)}
-    lines = [*_comment(""), *_table("", top, active or {})]
+    head = [f"# {x}" for x in GLOBAL_COMMENT.splitlines()] if global_ else _comment("")
+    lines = [*head, *_table("", top, active or {})]
     for name, values in tables.items():
         lines += _table(name, values, active or {})
     return "\n".join(lines) + "\n"
@@ -239,13 +248,17 @@ def init_config(
     force: bool = False,
     auto_model: bool = False,
     fetch: Fetch | None = None,
+    global_: bool = False,
 ) -> InitConfigResult:
-    path = root / ".heimdall" / CONFIG_NAME
+    path = (global_dir() if global_ else root / ".heimdall") / CONFIG_NAME
     exists = path.is_file()
     if exists and not force and not auto_model:
         raise ValueError(f"{path} existiert bereits (überschreiben mit --force)")
     patch = exists and not force  # vorhandene Datei: nur ollama.model anpassen
-    cfg = load_config(root, include_local=patch)
+    if global_:
+        cfg = HeimdallConfig.model_validate(load_global() if patch else {})
+    else:
+        cfg = load_config(root, include_local=patch)
     check = check_model(cfg.ollama, fetch)
     detected = check.detected if auto_model else None
     if detected:
@@ -262,7 +275,7 @@ def init_config(
             return result  # nichts zu tun – Datei bleibt unangetastet
         text = set_model(path.read_bytes().decode("utf-8"), detected, key)
     else:
-        text = render_config({f"ollama.{key}": detected} if detected else {})
+        text = render_config({f"ollama.{key}": detected} if detected else {}, global_=global_)
     HeimdallConfig.model_validate({**tomllib.loads(text), "root": root})  # nie ungültig schreiben
     path.parent.mkdir(parents=True, exist_ok=True)
     if exists:
