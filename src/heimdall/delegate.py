@@ -6,6 +6,7 @@ ausschließlich die mit `--files` genannten Pfade ändern.
 """
 
 import contextlib
+import difflib
 import hashlib
 from collections.abc import Sequence
 from functools import partial
@@ -29,15 +30,19 @@ from heimdall.trim import error_signature
 TOOL = "heimdall:delegate"
 GATE_TIMEOUT_S = 600.0  # generierter Code kann endlos laufen
 MAX_REPORT_CHARS = 1200
+MAX_REWRITE_LINES = 200  # kleine Modelle schreiben kurze Dateien zuverlässiger komplett neu
 PROTECTED_DIRS = {".git", ".heimdall", ".claude", ".venv"}
 PROTECTED_FILES = {"plan.md", "state.md", "claude.md"}
 
 SYSTEM_PROMPT = (
     "You are a careful coding agent. Apply the task with minimal edits and reply ONLY with JSON "
-    "matching the schema. Each edit: path = one of the given files; search = text copied exactly "
-    "from the current file, unique in it; replace = the new text for it. For a new or empty file, "
-    "search is empty and replace is the full content. Keep indentation intact. Never touch other "
-    "files. summary: 1-3 short bullets describing what changed."
+    "matching the schema. Each edit has path (one of the given files), search and replace. "
+    "Two kinds of edits: (1) New file or short file: search is empty and replace is the COMPLETE "
+    "new file content, keeping all existing code, comments and docstrings that the task does not "
+    "change. (2) Long file: search is text copied exactly from the current file, unique in it and "
+    "covering every line to be replaced; replace is the new text for exactly those lines. "
+    "Keep indentation intact. Never touch other files. summary: 1-3 short bullets describing "
+    "what changed."
 )
 
 
@@ -96,8 +101,11 @@ def apply_edits(allowed: dict[str, Path], edits: Sequence[FileEdit]) -> list[str
         replace = edit.replace.replace("\r\n", "\n")
         text = contents[rel]
         if not search:
-            if text.strip():
-                raise EditError(f"{rel} is not empty: search must quote existing text")
+            if text.count("\n") > MAX_REWRITE_LINES:
+                raise EditError(f"{rel} is a long file: search must quote existing text")
+            if not replace.strip():
+                raise EditError(f"replace for {rel} is empty, expected the full file content")
+            replace = replace if replace.endswith("\n") else replace + "\n"
             contents[rel] = replace
             continue
         count = text.count(search)
@@ -131,6 +139,13 @@ class _Backup:
 
     def remember(self, paths: Sequence[Path]) -> None:
         self._written.update({p: p.read_bytes() for p in paths})
+
+    def line_stats(self, path: Path) -> str:
+        """`+neu/−entfernt`, damit stille Löschungen beim Neuschreiben auffallen."""
+        old = (self._data[path] or b"").decode("utf-8").splitlines()
+        new = _read(path).splitlines()
+        diff = [d[0] for d in difflib.ndiff(old, new)]
+        return f"+{diff.count('+')}/−{diff.count('-')}"
 
     def restore(self) -> list[Path]:
         """Setzt nur eigene Schreibvorgänge zurück; liefert zwischenzeitlich fremd geänderte."""
@@ -236,7 +251,7 @@ def delegate(
     summary: list[str] = []
     changed: set[str] = set()
     foreign: list[Path] = []
-    error, det_sig, sem_sig, fatal = "", "", "", ""
+    error, gate_error, det_sig, sem_sig, fatal = "", "", "", "", ""
     try:
         while attempts <= max_retries and not done:
             attempts += 1
@@ -256,6 +271,8 @@ def delegate(
                 changed |= set(applied)
             except (InvalidAnswer, EditError) as exc:
                 error, det_sig, sem_sig = str(exc), str(exc), ""
+                if gate_error:  # eigentliche Ursache nicht durch den Edit-Fehler verdecken
+                    error += f"\nGate still fails: {gate_error}"
                 continue
             except (OllamaUnavailable, ValueError) as exc:
                 fatal = str(exc)  # Wiederholen hilft nicht
@@ -265,6 +282,7 @@ def delegate(
             done = gate.verdict is not GateVerdict.BUILD_FAILED
             if not done:
                 error, det_sig, sem_sig = _failure(gate)
+                gate_error = error
     finally:
         if not done:
             foreign = backup.restore()
@@ -293,11 +311,12 @@ def delegate(
         return blocked(fatal or error, delta, attempts, loop)
     names = [rel for rel in allowed if rel in changed]
     note = f"Build-Gate grün nach {attempts} Versuch(en) mit {model}"
+    lines = "Zeilen: " + ", ".join(f"{n} {backup.line_stats(allowed[n])}" for n in names)
     return DelegateResult(
         status="done",
         files=names,
         attempts=attempts,
         model=model,
         loop=None,
-        text=_report(cfg, "done", names, [note, *summary[:3]]),
+        text=_report(cfg, "done", names, [note, lines, *summary[:2]]),
     )

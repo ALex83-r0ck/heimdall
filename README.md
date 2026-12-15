@@ -128,6 +128,10 @@ num_ctx = 8192                         # größer = mehr Dateien je Paket, mehr 
 Versuchen rot, stellt Heimdall den Ausgangsstand wieder her. Das Gate führt den erzeugten Code
 aus (z. B. über Tests), also nur in Projekten verwenden, in denen das in Ordnung ist.
 
+Am besten klappt es mit vorgegebenen Tests: `qwen2.5-coder:7b` implementiert dagegen zuverlässig,
+schreibt selbst aber leicht widersprüchliche Tests. Ohne GPU dauert ein Versuch 1–2,5 Minuten; bei
+größeren Dateien `ollama.generate_timeout_s` (Default 300) erhöhen.
+
 **`review --local`** ist ein Vorfilter, kein Ersatz für ein Review: Kleine Modelle melden
 Fehlalarme und übersehen Fehler. Nicht prüfbare Diff-Teile gelten als Fund, nie als `PASS`.
 

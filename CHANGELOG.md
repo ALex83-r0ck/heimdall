@@ -2,6 +2,18 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
+## [1.1.1] – 2026-12-15
+
+### Behoben
+
+- `delegate`: Dateien bis 200 Zeilen darf das Modell komplett neu schreiben; vorher scheiterten
+  Aufgaben mit `qwen2.5-coder:7b` am Suchen/Ersetzen-Format.
+- `delegate`: Ein wirkungsloser Edit verdeckt den eigentlichen Gate-Fehler nicht mehr.
+
+### Geändert
+
+- `delegate` nennt im Bericht je Datei die Zeilenbilanz (`+12/−1`).
+
 ## [1.1.0] – 2026-12-15
 
 Erstes veröffentlichtes Release.

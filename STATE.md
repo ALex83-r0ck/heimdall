@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 7 abgeschlossen (v1.1.0) – nächste Phase noch nicht festgelegt
+Phase 7 abgeschlossen (v1.1.1) – nächste Phase noch nicht festgelegt
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -85,10 +85,11 @@ Phase 7 abgeschlossen (v1.1.0) – nächste Phase noch nicht festgelegt
 - GUI: Logik nur in `gui/state_adapter.py` (headless getestet), `gui/app.py` rein darstellend; DB-Zugriffe im Prozess per Lock serialisiert; eine Aktion zur Zeit im Hintergrund-Thread
 - KV-Widgetnamen dürfen nicht mit Kivys Factory kollidieren (`Line`, `ActionButton`)
 - Blocker merken sich ihre LoopGuard-Session, „Behoben“ setzt die Serie mit zurück
+- Live mit qwen2.5-coder:7b (CPU, ~4 Token/s): Bugfix und Implementierung gegen vorgegebene Tests je im 1. Versuch grün; selbst geschriebene Tests widersprüchlich → blocked + Rollback; review: Fehlalarm bei korrektem Diff, eingebauter Vergleichsfehler übersehen
 - Update-Prüfung (GitHub-API) nur auf Klick
 
 ## Nächster Schritt
-v1.1.0 veröffentlicht. Offen: Lizenz klären; `qwen2.5-coder:7b` laden und delegate/review damit prüfen; `budget.limit_5h`/`weekly_token_limit` setzen (ohne Limits bleibt die Ampel grün); Linux/macOS testen.
+v1.1.1 veröffentlicht. Offen: Lizenz klären; `budget.limit_5h`/`weekly_token_limit` setzen (ohne Limits bleibt die Ampel grün); Linux/macOS testen.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

@@ -41,7 +41,7 @@ def test_success_writes_files_and_returns_contract(cfg: HeimdallConfig) -> None:
     assert "a + b" in _source(cfg)
     checked = contract.check(res.text)
     assert checked.valid and checked.status == "done" and len(res.text) <= 1200
-    assert "add sums now" in res.text
+    assert "add sums now" in res.text and "calc.py +1/−1" in res.text
     assert llm.payloads[0]["model"] == CODER
     with open_session(cfg) as s:
         stats = Telemetry(s.con).stats(2, s.ledger)
@@ -98,6 +98,13 @@ def test_invalid_answers_count_as_attempts(cfg: HeimdallConfig) -> None:
     assert "occurs 0 times" in llm.payloads[2]["prompt"]
 
 
+def test_useless_edit_does_not_hide_gate_error(cfg: HeimdallConfig) -> None:
+    llm = FakeOllama(WRONG, edit("calc.py", "a * b", "a * b"))
+    res = _run(cfg, llm, max_retries=2)
+    assert "do not change anything" in res.text and "add is wrong" in res.text
+    assert "add is wrong" in llm.payloads[2]["prompt"]
+
+
 def test_model_cannot_leave_allowlist(cfg: HeimdallConfig) -> None:
     llm = FakeOllama(edit("../evil.py", "", "x"), edit("pyproject.toml", "", "x"))
     res = _run(cfg, llm, max_retries=1)
@@ -122,8 +129,19 @@ def test_edits_are_all_or_nothing_and_keep_crlf(tmp_path: Path) -> None:
     assert path.read_bytes() == b"one\r\ntwo\r\n"
     assert apply_edits(allowed, [good]) == ["a.txt"]
     assert path.read_bytes() == b"1\r\n2\r\n"
-    with pytest.raises(ValueError, match="not empty"):
-        apply_edits(allowed, [FileEdit(path="a.txt", search="", replace="weg")])
+
+
+def test_rewrite_only_for_short_files_and_never_to_empty(tmp_path: Path) -> None:
+    path = tmp_path / "a.txt"
+    path.write_text("eins\n", newline="\n")
+    rewrite = FileEdit(path="a.txt", search="", replace="neu")
+    assert apply_edits({"a.txt": path}, [rewrite]) == ["a.txt"]
+    assert path.read_bytes() == b"neu\n"
+    with pytest.raises(ValueError, match="is empty"):
+        apply_edits({"a.txt": path}, [FileEdit(path="a.txt", search="", replace=" ")])
+    path.write_text("x\n" * 300)
+    with pytest.raises(ValueError, match="long file"):
+        apply_edits({"a.txt": path}, [rewrite])
 
 
 def test_unavailable_models_and_modes_block_without_run(cfg: HeimdallConfig) -> None:
