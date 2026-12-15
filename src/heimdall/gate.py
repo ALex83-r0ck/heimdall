@@ -15,6 +15,9 @@ from heimdall.trim import error_signature
 
 Runner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
 
+# Die GUI läuft ohne Konsole; ohne dieses Flag blitzt je Befehl ein Fenster auf.
+NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 
 class GateError(RuntimeError):
     pass
@@ -24,7 +27,10 @@ def _kill_tree(proc: subprocess.Popen[str]) -> None:
     """Beendet den eigenen Kindprozess samt Enkeln (`uv run` startet pytest als Enkel)."""
     if sys.platform == "win32":
         subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+            check=False,
+            creationflags=NO_WINDOW,
         )
     else:
         with contextlib.suppress(ProcessLookupError):
@@ -46,6 +52,7 @@ def run_command(
             encoding="utf-8",
             errors="replace",
             start_new_session=timeout is not None,
+            creationflags=NO_WINDOW,
         )
     except FileNotFoundError as exc:
         return subprocess.CompletedProcess(list(cmd), 127, "", f"command not found: {exc}")

@@ -10,14 +10,22 @@ import pytest
 from heimdall import gui
 from heimdall.cli import main
 from heimdall.config import HeimdallConfig
+from heimdall.gui import __main__ as gui_main
+from heimdall.gui import projects, shortcut
 from heimdall.gui.state_adapter import StateAdapter, countdown
 from heimdall.models import LoopEvent
 from heimdall.service import open_session
 from heimdall.updates import update_status
 from tests.conftest import FakeClock
-from tests.fakes import CODER, FakeOllama, make_project, offline, tags
+from tests.fakes import CODER, FakeOllama, edit, make_project, offline, tags
 
 LIMITS = "budget = { limit_5h = 1000, weekly_token_limit = 10000 }\nollama.model = 'qwen2.5:3b'\n"
+
+
+@pytest.fixture(autouse=True)
+def _own_store(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests schreiben nie in die echte Projektliste des Nutzers."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path_factory.mktemp("appdata")))
 
 
 @pytest.fixture
@@ -194,3 +202,89 @@ def test_core_never_imports_kivy() -> None:
         "sys.exit(any(m.split('.')[0] in ('kivy', 'kivymd') for m in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_delegate_from_gui(cfg: HeimdallConfig) -> None:
+    adapter = _adapter(cfg, transport=FakeOllama(edit("calc.py", "a - b", "a + b")))
+    with pytest.raises(ValueError, match="Mindestens eine Datei"):
+        adapter.delegate("fix add", " , ")
+    assert adapter.delegate("fix add", ' "calc.py"; ').startswith("STATUS: done")
+    assert "a + b" in (cfg.root / "calc.py").read_text(encoding="utf-8")
+
+
+def test_without_project_only_switching_works(cfg: HeimdallConfig) -> None:
+    adapter = StateAdapter(None)
+    for action in (adapter.snapshot, adapter.gate, adapter.doctor_and_update):
+        with pytest.raises(ValueError, match="Kein Projekt gewählt"):
+            action()
+    adapter.switch_project(str(cfg.root))
+    assert adapter.snapshot().project == str(cfg.root.resolve())
+    assert projects.recent() == [cfg.root.resolve()]
+
+
+def test_recent_projects(tmp_path: Path) -> None:
+    assert projects.recent() == []
+    roots = [tmp_path / str(i) for i in range(projects.MAX_PROJECTS + 2)]
+    for root in roots:
+        (root / ".heimdall").mkdir(parents=True)
+        projects.remember(root)
+    projects.remember(roots[-2])
+    assert projects.recent()[:2] == [roots[-2], roots[-1]]
+    assert len(projects.recent()) == projects.MAX_PROJECTS
+    assert StateAdapter(roots[-2]).other_projects()[0] == roots[-1]
+    (roots[-2] / ".heimdall").rmdir()
+    assert projects.recent()[0] == roots[-1]  # gelöschte Projekte verschwinden
+    for broken in ("{", "[]", '{"projects": 1}'):
+        projects.store_file().write_text(broken, encoding="utf-8")
+        assert projects.recent() == []
+
+
+def test_gui_outside_project_opens_last_one(
+    cfg: HeimdallConfig, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Path | None] = []
+    monkeypatch.setattr(gui, "launch", lambda root=None: opened.append(root))
+    monkeypatch.chdir(tmp_path_factory.mktemp("leer"))
+    assert main(["gui"]) == 0
+    monkeypatch.chdir(cfg.root)
+    assert main(["gui"]) == 0
+    assert opened == [None, cfg.root.resolve()]
+
+
+def test_shortcut_command(
+    cfg: HeimdallConfig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(gui, "available", lambda: True)
+    monkeypatch.setattr("heimdall.cli.create_shortcuts", lambda: ["C:/Heimdall.lnk"])
+    assert main(["--root", str(cfg.root), "gui", "--shortcut"]) == 0
+    assert "OK C:/Heimdall.lnk" in capsys.readouterr().out
+    assert projects.recent() == [cfg.root.resolve()]
+
+
+def test_compact_view_is_remembered(cfg: HeimdallConfig) -> None:
+    assert not projects.compact()
+    projects.set_compact(True)
+    projects.remember(cfg.root)
+    assert projects.compact() and projects.recent() == [cfg.root]
+
+
+def test_snapshot_has_hourly_usage(cfg: HeimdallConfig) -> None:
+    with open_session(cfg) as s:
+        s.ledger.add(100, "test")  # unter der Pace von 200/h
+    snap = _adapter(cfg).snapshot()
+    assert len(snap.hours) == 5 and snap.hours[-1] == 100
+    assert snap.max_agents == 3
+
+
+def test_shortcut_needs_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(ValueError, match="nur unter Windows"):
+        shortcut.create_shortcuts()
+
+
+def test_start_errors_are_shown_without_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    shown: list[str] = []
+    monkeypatch.setattr(gui, "available", lambda: False)
+    monkeypatch.setattr(gui_main, "_show_error", shown.append)
+    assert gui_main.main() == 1
+    assert "uv sync --extra gui" in shown[0]

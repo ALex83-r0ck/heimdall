@@ -2,6 +2,20 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
+## [Unveröffentlicht]
+
+### Neu
+
+- **`heimdall gui --shortcut`:** Symbol auf dem Desktop und im Startmenü (Windows), Start ohne
+  Konsole; Startfehler erscheinen als Meldungsfenster.
+- GUI öffnet außerhalb eines Projekts das zuletzt genutzte; „Projekt wechseln“ listet bekannte Projekte.
+- **Angedockter Monitor:** schmale Ansicht am Bildschirmrand, bleibt im Vordergrund.
+- GUI: „Aufgabe lokal delegieren“.
+
+### Geändert
+
+- GUI neu gestaltet: Ringanzeigen, Verbrauch pro Stunde, Systemschrift, alles ohne Scrollen.
+
 ## [1.1.1] – 2026-12-15
 
 ### Behoben

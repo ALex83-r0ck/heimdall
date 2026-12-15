@@ -4,6 +4,7 @@ Die Oberfläche zeigt nur fertige Texte aus `DashboardSnapshot` an und ruft Akti
 einen Ergebnistext liefern oder ValueError werfen. So ist die gesamte Logik headless testbar.
 """
 
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,9 @@ from pydantic import BaseModel, ConfigDict
 from heimdall import __version__, doctor, plan
 from heimdall.config import HeimdallConfig, load_config
 from heimdall.db import Clock, utc_now
+from heimdall.delegate import delegate
 from heimdall.gate import gate_text
+from heimdall.gui import projects
 from heimdall.initconfig import Fetch
 from heimdall.loopguard import LoopGuard
 from heimdall.models import (
@@ -43,6 +46,7 @@ from heimdall.telemetry import Telemetry
 from heimdall.transcript import latest_context
 from heimdall.updates import update_status
 
+NO_PROJECT = "Kein Projekt gewählt – bitte „Projekt wechseln“"
 MODELS_TTL_S = 10.0  # Modell-Liste nicht bei jedem Takt abfragen
 
 
@@ -68,6 +72,8 @@ class DashboardSnapshot(_Snapshot):
     effective_status: BudgetLevel
     burn_rate: str
     agents: str
+    max_agents: int
+    hours: list[int]  # gewichtete Tokens je Stunde, älteste zuerst
     context: Gauge
     rollover_advised: bool
     # Panel 2 – Routing
@@ -119,7 +125,7 @@ def check_project(root: Path) -> Path:
 class StateAdapter:
     def __init__(
         self,
-        root: Path,
+        root: Path | None,
         *,
         fetch: Fetch | None = None,
         transport: Transport = http_post_json,
@@ -133,13 +139,15 @@ class StateAdapter:
         self._releases = releases
         self._clock = clock
         self._models: tuple[float, set[str] | None] | None = None
-        self._root = check_project(root)
+        self._root = check_project(root) if root is not None else None
 
     @property
-    def root(self) -> Path:
+    def root(self) -> Path | None:
         return self._root
 
     def _config(self) -> HeimdallConfig:
+        if self._root is None:
+            raise ValueError(NO_PROJECT)
         return load_config(self._root)  # je Zugriff neu: Config-Änderungen wirken sofort
 
     def _roles(self, cfg: HeimdallConfig, *, fresh: bool = False) -> list[RoleStatus]:
@@ -191,6 +199,8 @@ class StateAdapter:
             effective_status=budget.effective_status,
             burn_rate=f"Burn-Rate {format_tokens(budget.hour_tokens)}/h{pace}",
             agents=f"max_parallel_agents = {agents}" + (" (pausieren)" if agents == 0 else ""),
+            max_agents=agents,
+            hours=budget.slices,
             context=self._context_gauge(context, cfg),
             rollover_advised=context is not None and context.rollover,
             routing_mode=mode,
@@ -269,6 +279,14 @@ class StateAdapter:
         result = review_local(self._config(), transport=self._transport, fetch=self._fetch)
         return format_review(result)
 
+    def delegate(self, task: str, files: str) -> str:
+        """Teilpaket lokal umsetzen; `files` durch Komma oder Semikolon getrennt."""
+        names = [name.strip().strip('"') for name in re.split(r"[,;\n]", files) if name.strip()]
+        if not names:
+            raise ValueError("Mindestens eine Datei angeben, die geändert werden darf")
+        result = delegate(self._config(), task, names, transport=self._transport, fetch=self._fetch)
+        return result.text
+
     def rollover(self) -> str:
         """Erzeugt handoff.md und liefert den Text für die Zwischenablage."""
         return rollover(self._config())
@@ -300,10 +318,16 @@ class StateAdapter:
         root = check_project(Path(path.strip().strip('"')))
         load_config(root)  # ungültige Config vor dem Wechsel melden
         self._root, self._models = root, None
+        projects.remember(root)
         return f"Projekt: {root}"
+
+    def other_projects(self) -> list[Path]:
+        return [path for path in projects.recent() if path != self._root]
 
     def doctor_and_update(self) -> str:
         """Fragt GitHub nach der neuesten Version; nur auf Klick, nie automatisch."""
+        if self._root is None:
+            raise ValueError(NO_PROJECT)
         report = doctor.run(self._root, self._fetch)
         warnings = [f"{f.check}: {f.message}" for f in report.findings if f.level == "WARN"]
         health = "Doctor: alles OK" if report.ok else "Doctor: " + "; ".join(warnings)

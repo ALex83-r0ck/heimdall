@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 7 abgeschlossen (v1.1.1) – nächste Phase noch nicht festgelegt
+Phase 8 – Globaler Modus (geplant, noch kein Code; Details: PLAN.md)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -24,6 +24,7 @@ Phase 7 abgeschlossen (v1.1.1) – nächste Phase noch nicht festgelegt
 | 5 | Exakte Dedup, doctor, Plugin/CLAUDE.md-Template, init-config | ✅ |
 | 6 | Wochenbudget, Routing, delegate/review --local, Desktop-MCP (Details: PLAN.md) | ✅ |
 | 7 | KivyMD-GUI, E2E-Harness, Release v1.1.0 (Details: PLAN.md) | ✅ |
+| 8 | Globaler Modus: ein Plugin für alle Projekte (Details: PLAN.md) | ⏳ |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -87,9 +88,12 @@ Phase 7 abgeschlossen (v1.1.1) – nächste Phase noch nicht festgelegt
 - Blocker merken sich ihre LoopGuard-Session, „Behoben“ setzt die Serie mit zurück
 - Live mit qwen2.5-coder:7b (CPU, ~4 Token/s): Bugfix und Implementierung gegen vorgegebene Tests je im 1. Versuch grün; selbst geschriebene Tests widersprüchlich → blocked + Rollback; review: Fehlalarm bei korrektem Diff, eingebauter Vergleichsfehler übersehen
 - Update-Prüfung (GitHub-API) nur auf Klick
+- Dashboard-Nachtrag (2026-12-15): `heimdall gui --shortcut`, Start über das Basis-`pythonw` (venv-Starter öffnet sonst ein Terminal), Neugestaltung mit angedocktem Monitor (`gui/theme.py`, beide Ansichten lesen App-Properties), Projektliste in `%LOCALAPPDATA%/Heimdall/gui.json`, Delegation in der GUI
+- Offen: Hooks sind in diesem Repo doppelt registriert (Plugin + settings) → ein einzelner Fehler zählt als 2× und erzeugt falsche Blocker
+- Achtung Phase 8: `~/.heimdall/` lässt das Home-Verzeichnis in `check_project` (GUI) und im MCP-Server wie ein eingerichtetes Projekt aussehen → dort ausschließen
 
 ## Nächster Schritt
-v1.1.1 veröffentlicht. Offen: Lizenz klären; `budget.limit_5h`/`weekly_token_limit` setzen (ohne Limits bleibt die Ampel grün); Linux/macOS testen.
+Phase 8 laut PLAN.md umsetzen: Heimdall einmal global als Plugin, nichts pro Projekt einrichten oder anlegen. Danach 5h-Limit (vorläufig 4M) an `/usage` nachkalibrieren (Woche 28M, Reset Do 16:00). Zurückgestellt: Lizenz, Linux/macOS.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)
@@ -103,10 +107,13 @@ v1.1.1 veröffentlicht. Offen: Lizenz klären; `budget.limit_5h`/`weekly_token_l
 - 2026-12-14 19:24 – Rollover → handoff.md (1170 Zeichen)
 - 2026-12-15 07:37 – Rollover → handoff.md (1387 Zeichen)
 - 2026-12-15 07:41 – Rollover → handoff.md (1425 Zeichen)
+- 2026-12-15 09:30 – Rollover → handoff.md (1476 Zeichen)
+- 2026-12-15 14:47 – Rollover → handoff.md (1582 Zeichen)
 
 ### Token-Budget (5h)
-- Ampel: GRÜN – genutzt 967.1k (kein Limit gesetzt)
-- Burn-Rate: 967.1k/h
-- Stundenscheiben (alt→neu): 0 | 0 | 0 | 0 | 967.1k
+- Ampel: GRÜN – genutzt 570.9k / 4.00M (14%), verbleibend 3.43M
+- Woche: GRÜN – genutzt 3.60M / 28.00M (13%), verbleibend 24.40M, Reset Do 17.12. 16:00
+- Burn-Rate: 353.5k/h (Pace 800.0k/h), erschöpft in ~9.7 h
+- Stundenscheiben (alt→neu): 0 | 0 | 217.5k | 0 | 353.5k
 - Empfehlung: max_parallel_agents=3
 <!-- heimdall:end -->
