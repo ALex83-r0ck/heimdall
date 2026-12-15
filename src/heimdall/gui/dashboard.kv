@@ -1,6 +1,9 @@
 #:import dp kivy.metrics.dp
 #:import sp kivy.metrics.sp
+#:import FadeTransition kivy.uix.screenmanager.FadeTransition
 #:import C heimdall.gui.theme
+
+# --- Grundbausteine -----------------------------------------------------------------------
 
 <T@Label>:
     font_name: C.FONT
@@ -20,6 +23,10 @@
     font_size: sp(15)
     bold: True
 
+<Heading@T>:
+    font_size: sp(22)
+    bold: True
+
 <Card@BoxLayout>:
     orientation: "vertical"
     padding: dp(20)
@@ -30,12 +37,16 @@
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(18)]
+            radius: [dp(16)]
         Color:
             rgba: C.EDGE
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(18))
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(16))
             width: 1
+
+<Section@Card>:
+    size_hint_y: None
+    height: self.minimum_height
 
 <Glyph@MDIcon>:
     theme_text_color: "Custom"
@@ -54,11 +65,11 @@
     disabled: app.busy or self.blocked
     canvas.before:
         Color:
-            rgba: (C.ACCENT_HOVER if self.hovered else C.ACCENT) if self.primary else (C.RAISED_HOVER if self.hovered else C.RAISED)
+            rgba: (C.ACCENT_HOVER if self.hovered else C.ACCENT) if self.primary else (C.DANGER_HOVER if self.hovered else C.DANGER) if self.danger else (C.RAISED_HOVER if self.hovered else C.RAISED)
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(11)]
+            radius: [dp(10)]
     Glyph:
         icon: root.icon or "blank"
         opacity: 1 if root.icon else 0
@@ -76,24 +87,24 @@
         size_hint_x: None
         width: self.texture_size[0]
 
-<ModeBtn>:
-    disabled: app.busy
+<Seg>:
+    opacity: .4 if self.disabled else 1
     canvas.before:
         Color:
-            rgba: C.ACCENT if app.mode == self.mode else (C.RAISED_HOVER if self.hovered else C.CLEAR)
+            rgba: C.ACCENT if self.selected else (C.RAISED_HOVER if self.hovered else C.CLEAR)
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(9)]
+            radius: [dp(8)]
     Label:
         font_name: C.FONT
         font_size: sp(13)
-        bold: app.mode == root.mode
+        bold: root.selected
         text: root.label
-        color: C.ON_ACCENT if app.mode == root.mode else C.TEXT
+        color: C.ON_ACCENT if root.selected else C.TEXT
         disabled_color: self.color
 
-<Modes@BoxLayout>:
+<SegBar@BoxLayout>:
     size_hint_y: None
     height: dp(40)
     padding: dp(4)
@@ -104,16 +115,89 @@
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(12)]
+            radius: [dp(11)]
+
+<ModeBtn>:
+    selected: app.mode == self.mode
+    disabled: app.busy
+
+<Modes@SegBar>:
     ModeBtn:
         label: "Automatisch"
         mode: "hybrid_auto"
     ModeBtn:
-        label: "Cloud"
+        label: "Nur Cloud"
         mode: "cloud_only"
     ModeBtn:
-        label: "Lokal"
+        label: "Nur lokal"
         mode: "local_only"
+
+<Check>:
+    size_hint: None, None
+    height: dp(32)
+    width: check_text.texture_size[0] + dp(34)
+    spacing: dp(8)
+    Glyph:
+        icon: "checkbox-marked" if root.active else "checkbox-blank-outline"
+        text_color: C.ACCENT if root.active else (C.TEXT if root.hovered else C.DIM)
+        size_hint_x: None
+        width: dp(22)
+    Label:
+        id: check_text
+        font_name: C.FONT
+        font_size: sp(13.5)
+        text: root.label
+        color: C.TEXT
+        size_hint_x: None
+        width: self.texture_size[0]
+
+<NavBtn>:
+    size_hint_y: None
+    height: dp(42)
+    padding: dp(14), 0
+    spacing: dp(12)
+    canvas.before:
+        Color:
+            rgba: C.RAISED if app.page == self.page else (C.CARD if self.hovered else C.CLEAR)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(10)]
+        Color:
+            rgba: C.ACCENT if app.page == self.page else C.CLEAR
+        RoundedRectangle:
+            pos: self.x, self.y + dp(10)
+            size: dp(3), self.height - dp(20)
+            radius: [dp(2)]
+    Glyph:
+        icon: root.icon
+        text_color: C.ACCENT if app.page == root.page else C.DIM
+        size_hint_x: None
+        width: dp(22)
+    Label:
+        font_name: C.FONT
+        font_size: sp(14)
+        bold: app.page == root.page
+        text: root.label
+        color: C.TEXT if app.page == root.page else C.DIM
+        text_size: self.size
+        halign: "left"
+        valign: "middle"
+    Label:
+        font_name: C.FONT
+        font_size: sp(11.5)
+        bold: True
+        text: root.badge
+        color: C.ON_ACCENT
+        size_hint_x: None
+        width: dp(22) if root.badge else 0
+        opacity: 1 if root.badge else 0
+        canvas.before:
+            Color:
+                rgba: C.LEVEL["red"] if root.badge else C.CLEAR
+            Ellipse:
+                pos: self.center_x - dp(10), self.center_y - dp(10)
+                size: dp(20), dp(20)
 
 <Pill@BoxLayout>:
     size_hint: None, None
@@ -145,6 +229,63 @@
         size_hint_x: None
         width: self.texture_size[0]
 
+<Tag>:
+    font_name: C.FONT
+    font_size: sp(12)
+    bold: True
+    size_hint: None, None
+    size: self.texture_size[0] + dp(20), dp(24)
+    color: C.TEXT
+    canvas.before:
+        Color:
+            rgba: list(self.tint[:3]) + [.18]
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(12)]
+
+<Field>:
+    font_name: C.FONT
+    font_size: sp(14)
+    multiline: False
+    write_tab: False
+    size_hint_y: None
+    height: dp(40)
+    padding: dp(12), dp(10)
+    background_normal: ""
+    background_active: ""
+    background_color: C.BG
+    foreground_color: C.TEXT
+    hint_text_color: C.DIM
+    cursor_color: C.ACCENT
+    canvas.after:
+        Color:
+            rgba: C.ACCENT if self.focus else C.EDGE
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(6))
+            width: 1.2
+
+<Area@Field>:
+    multiline: True
+    height: dp(130)
+    font_size: sp(13)
+
+<Row@BoxLayout>:
+    size_hint_y: None
+    height: dp(40)
+    spacing: dp(8)
+
+<Actions@BoxLayout>:
+    size_hint_y: None
+    height: dp(38)
+    spacing: dp(8)
+
+<Gap@Widget>:
+    size_hint_y: None
+    height: dp(4)
+
+# --- Anzeigen -----------------------------------------------------------------------------
+
 <Ring>:
     canvas:
         Color:
@@ -152,8 +293,10 @@
         Line:
             circle: (self.center_x, self.center_y, max(1, min(self.size) / 2 - self.stroke))
             width: self.stroke / 2
+            dash_length: dp(4) if self.empty else 1
+            dash_offset: dp(4) if self.empty else 0
         Color:
-            rgba: self.color if self.percent > 0 else C.CLEAR
+            rgba: self.color if self.percent > 0 and not self.empty else C.CLEAR
         Line:
             circle: (self.center_x, self.center_y, max(1, min(self.size) / 2 - self.stroke), 0, 3.6 * max(self.percent, .5))
             width: self.stroke / 2
@@ -162,21 +305,22 @@
         font_name: C.FONT
         font_size: max(1, min(root.size) * .21)
         bold: True
-        color: C.TEXT
-        text: "{:.0f} %".format(root.target)
+        color: C.DIM if root.empty else C.TEXT
+        text: "–" if root.empty else "{:.0f} %".format(root.target)
         center: root.center
 
 <GaugeCard@GaugeBase+Card>:
     Title:
         text: root.title
     BoxLayout:
-        spacing: dp(20)
+        spacing: dp(18)
         Ring:
             size_hint_x: None
-            width: min(self.height, dp(150))
+            width: min(self.height, dp(132))
             stroke: dp(10)
             target: root.percent
             color: root.color
+            empty: root.empty
         BoxLayout:
             orientation: "vertical"
             spacing: dp(5)
@@ -193,21 +337,23 @@
 
 <GaugeRow>:
     size_hint_y: None
-    height: dp(84)
+    height: dp(80)
     spacing: dp(14)
     Ring:
         size_hint_x: None
-        width: dp(84)
+        width: dp(80)
         stroke: dp(6)
         target: root.percent
         color: root.color
+        empty: root.empty
     BoxLayout:
         orientation: "vertical"
         spacing: dp(2)
         Widget:
         T:
-            text: root.title
+            text: root.title + "  ·  " + root.state_text
             bold: True
+            shorten: True
         Dim:
             text: root.detail
         Dim:
@@ -225,8 +371,8 @@
             Color:
                 rgba: C.ACCENT if root.current else C.BAR
             RoundedRectangle:
-                pos: self.center_x - dp(12), self.y
-                size: dp(24), self.height * root.share
+                pos: self.center_x - dp(14), self.y
+                size: dp(28), max(dp(2), self.height * root.share)
                 radius: [dp(4), dp(4), 0, 0]
             Color:
                 rgba: C.EDGE
@@ -239,7 +385,7 @@
 
 <RoleRow>:
     size_hint_y: None
-    height: dp(22)
+    height: dp(26)
     spacing: dp(8)
     Glyph:
         icon: root.icon
@@ -255,13 +401,13 @@
         text: root.state_text
         halign: "right"
         size_hint_x: None
-        width: dp(60)
+        width: dp(70)
         pos_hint: {"center_y": .5}
 
 <BlockerRow>:
     size_hint_y: None
-    height: max(dp(40), blocker.height)
-    spacing: dp(8)
+    height: max(dp(42), blocker.height + dp(8))
+    spacing: dp(10)
     Glyph:
         icon: "alert-octagon"
         text_color: C.LEVEL["red"]
@@ -272,12 +418,40 @@
         text: root.text
         pos_hint: {"center_y": .5}
     Btn:
+        icon: "check"
         label: "Behoben"
+        pos_hint: {"center_y": .5}
         on_release: app.do_resolve(root.blocker_id)
+
+<SettingRow>:
+    size_hint_y: None
+    height: dp(44)
+    spacing: dp(12)
+    BoxLayout:
+        orientation: "vertical"
+        size_hint_x: .38
+        Widget:
+        T:
+            text: root.label
+            font_size: sp(13.5)
+        Dim:
+            text: root.hint
+            font_size: sp(11.5)
+        Widget:
+    Field:
+        id: field
+        size_hint_x: .34
+        hint_text: root.placeholder
+        pos_hint: {"center_y": .5}
+    Dim:
+        text: root.source
+        size_hint_x: .28
+        font_size: sp(11.5)
+        pos_hint: {"center_y": .5}
 
 <GateLine@BoxLayout>:
     size_hint_y: None
-    height: dp(22)
+    height: dp(24)
     spacing: dp(8)
     Glyph:
         icon: app.gate_icon
@@ -290,13 +464,42 @@
         shorten_from: "right"
         pos_hint: {"center_y": .5}
 
-<Actions@BoxLayout>:
+<Banner@BoxLayout>:
     size_hint_y: None
-    height: dp(38)
-    spacing: dp(8)
+    height: dp(56) if app.show_setup else 0
+    opacity: 1 if app.show_setup else 0
+    disabled: not app.show_setup
+    padding: dp(16), dp(9)
+    spacing: dp(12)
+    canvas.before:
+        Color:
+            rgba: list(C.ACCENT[:3]) + [.12]
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(12)]
+    Glyph:
+        icon: "earth"
+        text_color: C.ACCENT
+        size_hint_x: None
+        width: dp(22)
+    T:
+        text: "Globaler Modus: Budget, Kontext und Routing laufen. Gate, STATE.md, Blocker und Delegation gibt es erst nach dem Einrichten – dabei entstehen .heimdall/ und STATE.md im Ordner."
+        font_size: sp(13)
+        pos_hint: {"center_y": .5}
+    Btn:
+        icon: "folder-cog-outline"
+        label: "Einrichten"
+        primary: True
+        pos_hint: {"center_y": .5}
+        on_release: app.open_setup_dialog()
+
+<PageScroll@ScrollView>:
+    do_scroll_x: False
+    bar_width: dp(6)
+    scroll_type: ["bars", "content"]
 
 <Background@BoxLayout>:
-    orientation: "vertical"
     canvas.before:
         Color:
             rgba: C.BG
@@ -304,152 +507,666 @@
             pos: self.pos
             size: self.size
 
-<FullView@Background>:
-    padding: dp(24), dp(18)
-    spacing: dp(16)
+# --- Seiten -------------------------------------------------------------------------------
 
+<OverviewPage@Screen>:
+    name: "overview"
     BoxLayout:
-        size_hint_y: None
-        height: dp(48)
-        spacing: dp(12)
-        Image:
-            source: app.icon or ""
-            size_hint_x: None
-            width: dp(44)
+        orientation: "vertical"
+        spacing: dp(16)
+        Banner:
+        BoxLayout:
+            size_hint_y: .48
+            spacing: dp(16)
+            GaugeCard:
+                gauge: app.five_hour
+            GaugeCard:
+                gauge: app.weekly
+            GaugeCard:
+                gauge: app.context
+        BoxLayout:
+            size_hint_y: .52
+            spacing: dp(16)
+            Card:
+                Title:
+                    text: "Cloud oder lokal"
+                Modes:
+                Dim:
+                    text: app.routing
+                Widget:
+                Actions:
+                    Btn:
+                        icon: "robot-outline"
+                        label: "Lokal arbeiten"
+                        on_release: app.go("local")
+            Card:
+                Title:
+                    text: "Phase und Qualität"
+                T:
+                    text: app.phase
+                Dim:
+                    text: app.plan_text
+                GateLine:
+                Dim:
+                    text: app.blocker_text
+                    color: C.LEVEL["red"] if app.has_blockers else C.DIM
+                Widget:
+                Actions:
+                    Btn:
+                        icon: "check-decagram-outline"
+                        label: "Gate prüfen"
+                        blocked: not app.managed
+                        on_release: app.do_gate()
+                    Btn:
+                        icon: "arrow-right"
+                        label: "Details"
+                        on_release: app.go("phase")
+            Card:
+                Title:
+                    text: "Session"
+                Dim:
+                    text: app.burn
+                Dim:
+                    text: app.agents_text
+                Widget:
+                Dim:
+                    text: "Die Übergabe fasst Phase, Stand und nächsten Schritt kompakt zusammen – für eine neue Session mit kaltem Cache."
+                Actions:
+                    Btn:
+                        icon: "content-copy"
+                        label: "Übergabe kopieren"
+                        primary: app.rollover_advised
+                        on_release: app.do_rollover()
+
+<BudgetPage@Screen>:
+    name: "budget"
+    on_pre_enter: app.load_settings()
+    PageScroll:
         BoxLayout:
             orientation: "vertical"
-            T:
-                text: app.project_name
-                font_size: sp(20)
-                bold: True
-                shorten: True
-            Dim:
-                text: app.project_path
-                shorten: True
-                shorten_from: "left"
-        Pill:
-            pos_hint: {"center_y": .5}
-        Btn:
-            icon: "folder-swap-outline"
-            label: "Projekt"
-            pos_hint: {"center_y": .5}
-            on_release: app.open_project_dialog()
-        Btn:
-            icon: "stethoscope"
-            label: "Diagnose"
-            pos_hint: {"center_y": .5}
-            on_release: app.do_doctor()
-        Btn:
-            icon: "dock-right"
-            label: "Andocken"
-            primary: True
-            pos_hint: {"center_y": .5}
-            on_release: app.set_compact(True)
+            size_hint_y: None
+            height: self.minimum_height
+            padding: 0, 0, dp(12), dp(8)
+            spacing: dp(16)
+            Heading:
+                text: "Budget"
+            Section:
+                Title:
+                    text: "Verbrauch pro Stunde (letzte 5 Stunden)"
+                Dim:
+                    text: app.burn + "  ·  " + app.agents_text
+                BoxLayout:
+                    id: hours
+                    size_hint_y: None
+                    height: dp(170)
+            Section:
+                Title:
+                    text: "Mit /usage abgleichen"
+                Dim:
+                    text: "Claude zeigt unter /usage den echten Verbrauch – auch aus Sessions, die Heimdall nicht sieht (Web, Desktop). Trag ihn hier ein: Prozent oder Tokens, z. B. 45% oder 1.2M. Leere Felder bleiben, wie sie sind."
+                Row:
+                    Field:
+                        id: used_5h
+                        hint_text: "5-Stunden-Fenster jetzt"
+                    Field:
+                        id: used_week
+                        hint_text: "Woche jetzt"
+                    Btn:
+                        icon: "tune-variant"
+                        label: "Übernehmen"
+                        primary: True
+                        on_release: app.do_calibrate(used_5h, used_week)
+                    Btn:
+                        icon: "backup-restore"
+                        label: "Abgleich entfernen"
+                        on_release: app.do_clear_calibration()
+            Section:
+                Title:
+                    text: "Limits und Ampel"
+                Dim:
+                    text: "Gilt für alle Projekte, weil das Kontingent dasselbe ist. Leere Felder = Standard."
+                BoxLayout:
+                    id: budget_settings
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(4)
+                Actions:
+                    Widget:
+                    Btn:
+                        icon: "content-save-outline"
+                        label: "Limits speichern"
+                        primary: True
+                        on_release: app.do_save_settings("Budget", "global")
 
-    BoxLayout:
-        size_hint_y: .4
-        spacing: dp(16)
-        GaugeCard:
-            gauge: app.five_hour
-        GaugeCard:
-            gauge: app.weekly
-        GaugeCard:
-            gauge: app.context
+<LocalPage@Screen>:
+    name: "local"
+    on_pre_enter: app.load_settings()
+    PageScroll:
+        BoxLayout:
+            orientation: "vertical"
+            size_hint_y: None
+            height: self.minimum_height
+            padding: 0, 0, dp(12), dp(8)
+            spacing: dp(16)
+            Heading:
+                text: "Lokal mit Ollama"
+            Section:
+                Title:
+                    text: "Routing"
+                Modes:
+                Dim:
+                    text: app.routing
+                Dim:
+                    text: "Automatisch: bei gelber oder roter Ampel schlägt Heimdall vor, klar umrissene Pakete lokal zu erledigen."
+            Section:
+                Title:
+                    text: "Modelle"
+                BoxLayout:
+                    id: roles
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(4)
+                Dim:
+                    text: app.savings
+                Actions:
+                    Btn:
+                        icon: "download"
+                        label: "Fehlende Modelle laden"
+                        blocked: not app.can_pull
+                        on_release: app.do_pull()
+                    Btn:
+                        icon: "refresh"
+                        label: "Erneut prüfen"
+                        on_release: app.do_recheck_models()
+            Section:
+                Title:
+                    text: "Aufgabe lokal erledigen lassen"
+                Dim:
+                    text: "Das Coder-Modell ändert nur die genannten Dateien. Bleibt das Build-Gate rot, wird alles zurückgesetzt. Ohne GPU dauert das mehrere Minuten."
+                Field:
+                    id: task
+                    hint_text: "Aufgabe, z. B. „Funktion add korrigieren, Test test_calc muss grün werden“"
+                Row:
+                    Field:
+                        id: task_files
+                        hint_text: "Dateien, durch Komma getrennt (z. B. src/a.py, tests/test_a.py)"
+                    Btn:
+                        icon: "robot-outline"
+                        label: "Delegieren"
+                        primary: True
+                        blocked: not app.managed
+                        on_release: app.do_delegate(task, task_files)
+            Section:
+                Title:
+                    text: "Lokales Vor-Review"
+                Dim:
+                    text: "Prüft den aktuellen Diff gegen die Akzeptanzkriterien der Phase. Nur ein Vorfilter – Funde vor einem Fix selbst prüfen."
+                Actions:
+                    Btn:
+                        icon: "magnify-scan"
+                        label: "Review starten"
+                        blocked: not app.managed
+                        on_release: app.do_review()
+            Section:
+                Title:
+                    text: "Modell-Einstellungen"
+                BoxLayout:
+                    id: local_settings
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(4)
+                Actions:
+                    Widget:
+                    Btn:
+                        icon: "content-save-outline"
+                        label: "Für alle Projekte speichern"
+                        primary: True
+                        on_release: app.do_save_settings("Lokal", "global")
 
-    BoxLayout:
-        size_hint_y: .6
-        spacing: dp(16)
-        Card:
-            Title:
-                text: "Verbrauch pro Stunde"
-            Dim:
-                text: app.burn
-            BoxLayout:
-                id: hours
-            Actions:
-                Btn:
-                    icon: "tune-variant"
-                    label: "Kalibrieren"
-                    on_release: app.open_budget_dialog()
-                Btn:
-                    icon: "content-copy"
-                    label: "Übergabe kopieren"
-                    on_release: app.do_rollover()
-        Card:
-            Title:
-                text: "Cloud oder lokal"
-            Modes:
-            Dim:
-                text: app.routing
-            BoxLayout:
-                id: roles
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                spacing: dp(6)
-            Widget:
-            Dim:
-                text: app.savings
-            Actions:
-                Btn:
-                    icon: "robot-outline"
-                    label: "Aufgabe delegieren"
-                    on_release: app.open_delegate_dialog()
-                Btn:
-                    icon: "download"
-                    label: "Modelle"
-                    blocked: not app.can_pull
-                    on_release: app.do_pull()
-        Card:
-            Title:
+<PhasePage@Screen>:
+    name: "phase"
+    PageScroll:
+        BoxLayout:
+            orientation: "vertical"
+            size_hint_y: None
+            height: self.minimum_height
+            padding: 0, 0, dp(12), dp(8)
+            spacing: dp(16)
+            Heading:
                 text: "Phase und Qualität"
-            T:
-                text: app.phase
-            GateLine:
-            ScrollView:
-                do_scroll_x: False
+            Section:
+                Title:
+                    text: app.phase
+                Dim:
+                    text: app.plan_text
+                Row:
+                    Field:
+                        id: phase_name
+                        hint_text: "Neue Phase, z. B. „Phase 10 – Export“"
+                    Btn:
+                        icon: "flag-outline"
+                        label: "Phase setzen"
+                        blocked: not app.managed
+                        on_release: app.do_set_phase(phase_name)
+                    Btn:
+                        icon: "lock-check-outline"
+                        label: "PLAN.md bestätigen"
+                        blocked: not app.managed
+                        on_release: app.do_confirm_plan()
+            Section:
+                Title:
+                    text: "Phase-Gate"
+                GateLine:
+                Dim:
+                    text: "Gate: erst Linter und Tests, dann – nur bei relevantem Diff – Freigabe fürs Review. „Nur Build“ prüft ausschließlich Linter und Tests."
+                Actions:
+                    Btn:
+                        icon: "check-decagram-outline"
+                        label: "Gate prüfen"
+                        primary: True
+                        blocked: not app.managed
+                        on_release: app.do_gate()
+                    Btn:
+                        icon: "hammer-wrench"
+                        label: "Nur Build"
+                        blocked: not app.managed
+                        on_release: app.do_gate(True)
+                    Btn:
+                        icon: "magnify-scan"
+                        label: "Lokales Review"
+                        blocked: not app.managed
+                        on_release: app.do_review()
+            Section:
+                Title:
+                    text: "Blocker"
+                Dim:
+                    text: app.blocker_text
                 BoxLayout:
                     id: blockers
                     orientation: "vertical"
                     size_hint_y: None
                     height: self.minimum_height
-                    spacing: dp(6)
-            Actions:
-                Btn:
-                    icon: "check-decagram-outline"
-                    label: "Gate prüfen"
-                    on_release: app.do_gate()
-                Btn:
-                    icon: "magnify-scan"
-                    label: "Lokales Review"
-                    on_release: app.do_review()
+                    spacing: dp(4)
+                Row:
+                    Field:
+                        id: blocker_text
+                        hint_text: "Blocker von Hand eintragen"
+                    Btn:
+                        icon: "plus"
+                        label: "Eintragen"
+                        blocked: not app.managed
+                        on_release: app.do_add_blocker(blocker_text)
+                    Btn:
+                        icon: "restore"
+                        label: "LoopGuard zurücksetzen"
+                        on_release: app.do_reset_loops()
+            Section:
+                Title:
+                    text: "Letzte Schritte"
+                Dim:
+                    text: app.steps_text
+                Row:
+                    Field:
+                        id: step_text
+                        hint_text: "Erledigten Schritt notieren"
+                    Btn:
+                        icon: "playlist-plus"
+                        label: "Notieren"
+                        blocked: not app.managed
+                        on_release: app.do_add_step(step_text)
 
+<ToolsPage@Screen>:
+    name: "tools"
+    PageScroll:
+        BoxLayout:
+            orientation: "vertical"
+            size_hint_y: None
+            height: self.minimum_height
+            padding: 0, 0, dp(12), dp(8)
+            spacing: dp(16)
+            Heading:
+                text: "Werkzeuge"
+            Section:
+                Title:
+                    text: "Übergabe für eine neue Session"
+                Dim:
+                    text: "Schreibt " + app.handoff_path + " und kopiert den Text in die Zwischenablage. Ohne Angaben kommen Ziel und nächster Schritt aus STATE.md."
+                Field:
+                    id: goal
+                    hint_text: "Ziel (optional)"
+                Row:
+                    Field:
+                        id: next_step
+                        hint_text: "Nächster Schritt (optional)"
+                    Btn:
+                        icon: "content-copy"
+                        label: "Erzeugen und kopieren"
+                        primary: True
+                        on_release: app.do_rollover(goal, next_step)
+            Section:
+                Title:
+                    text: "Log kürzen"
+                Dim:
+                    text: "Langes Log einfügen – Heimdall behält Kopf, Ende und die Fehlerstellen. Das Ergebnis landet in der Zwischenablage."
+                Area:
+                    id: log_text
+                    hint_text: "Log hier einfügen"
+                Actions:
+                    Check:
+                        id: smart
+                        label: "Mit Ollama verdichten"
+                    Widget:
+                    Btn:
+                        icon: "content-cut"
+                        label: "Kürzen und kopieren"
+                        on_release: app.do_trim(log_text, smart.active)
+            Section:
+                Title:
+                    text: "Sub-Agent-Rückgabe prüfen"
+                Dim:
+                    text: "Prüft den Rückgabevertrag (STATUS, FILES, DELTA, BLOCKER) und liefert die gekürzte Fassung."
+                Area:
+                    id: handoff_text
+                    height: dp(100)
+                    hint_text: "STATUS: done\nFILES: …\nDELTA: …"
+                Actions:
+                    Widget:
+                    Btn:
+                        icon: "clipboard-check-outline"
+                        label: "Prüfen"
+                        on_release: app.do_check_handoff(handoff_text)
+            Section:
+                Title:
+                    text: "Berichte"
+                Actions:
+                    Btn:
+                        icon: "text-box-outline"
+                        label: "Gesamtstatus"
+                        on_release: app.do_status()
+                    Btn:
+                        icon: "chart-box-outline"
+                        label: "Bilanz und Statistik"
+                        on_release: app.do_stats()
+
+<SettingsPage@Screen>:
+    name: "settings"
+    on_pre_enter: app.load_settings()
+    PageScroll:
+        BoxLayout:
+            orientation: "vertical"
+            size_hint_y: None
+            height: self.minimum_height
+            padding: 0, 0, dp(12), dp(8)
+            spacing: dp(16)
+            Heading:
+                text: "Einstellungen"
+            Section:
+                Title:
+                    text: "Projekt"
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(28)
+                    spacing: dp(10)
+                    Tag:
+                        text: "eingerichtet" if app.managed else "globaler Modus"
+                        tint: C.LEVEL["green"] if app.managed else C.ACCENT
+                    Dim:
+                        text: app.project_path
+                        shorten: True
+                        shorten_from: "left"
+                        pos_hint: {"center_y": .5}
+                Dim:
+                    text: "Eingerichtet: eigenes .heimdall/ mit Gate, STATE.md, Blockern und Delegation. Globaler Modus: nur Budget, Kontext und Routing – nichts wird im Ordner abgelegt."
+                Actions:
+                    Btn:
+                        icon: "folder-swap-outline"
+                        label: "Projekt wechseln"
+                        on_release: app.open_project_dialog()
+                    Btn:
+                        icon: "folder-cog-outline"
+                        label: "Projekt einrichten"
+                        primary: not app.managed
+                        blocked: app.managed
+                        on_release: app.open_setup_dialog()
+                    Btn:
+                        icon: "file-cog-outline"
+                        label: "Config anlegen"
+                        on_release: app.open_init_dialog()
+            Section:
+                Title:
+                    text: "Werte"
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(40)
+                    spacing: dp(12)
+                    Dim:
+                        text: "Speichern für"
+                        size_hint_x: None
+                        width: dp(100)
+                        pos_hint: {"center_y": .5}
+                    SegBar:
+                        size_hint_x: None
+                        width: dp(320)
+                        Seg:
+                            label: "Alle Projekte"
+                            selected: app.settings_scope == "global"
+                            on_release: app.settings_scope = "global"
+                        Seg:
+                            label: "Nur dieses Projekt"
+                            selected: app.settings_scope == "project"
+                            disabled: not app.managed
+                            on_release: app.settings_scope = "project"
+                    Widget:
+                Dim:
+                    text: "Rechte Spalte: woher der wirksame Wert stammt. Rangfolge: Standard < global < pyproject.toml < Projekt. Leeres Feld = Standard. Kommentare in der Datei bleiben erhalten, die alte Fassung liegt als config.toml.bak daneben."
+                BoxLayout:
+                    id: all_settings
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(4)
+                Actions:
+                    Widget:
+                    Btn:
+                        icon: "undo"
+                        label: "Verwerfen"
+                        on_release: app.load_settings(force=True)
+                    Btn:
+                        icon: "content-save-outline"
+                        label: "Speichern"
+                        primary: True
+                        on_release: app.do_save_settings("", app.settings_scope)
+            Section:
+                Title:
+                    text: "Integration"
+                Actions:
+                    Btn:
+                        icon: "application-cog-outline"
+                        label: "In Claude Desktop eintragen"
+                        on_release: app.do_desktop()
+                    Btn:
+                        icon: "link-variant"
+                        label: "Desktop-Verknüpfung"
+                        on_release: app.do_shortcut()
+                    Btn:
+                        icon: "stethoscope"
+                        label: "Diagnose und Update"
+                        on_release: app.do_doctor()
+
+# --- Fenster ------------------------------------------------------------------------------
+
+<Rail@BoxLayout>:
+    orientation: "vertical"
+    size_hint_x: None
+    width: dp(212)
+    padding: dp(14), dp(18)
+    spacing: dp(4)
+    canvas.before:
+        Color:
+            rgba: C.RAIL
+        Rectangle:
+            pos: self.pos
+            size: self.size
+        Color:
+            rgba: C.EDGE
+        Line:
+            points: self.right, self.y, self.right, self.top
+    BoxLayout:
+        size_hint_y: None
+        height: dp(44)
+        spacing: dp(10)
+        padding: dp(4), 0
+        Image:
+            source: app.icon or ""
+            size_hint_x: None
+            width: dp(34)
+        T:
+            text: "Heimdall"
+            font_size: sp(18)
+            bold: True
+            pos_hint: {"center_y": .5}
+    Gap:
+        height: dp(14)
+    NavBtn:
+        icon: "view-dashboard-outline"
+        label: "Übersicht"
+        page: "overview"
+    NavBtn:
+        icon: "gauge"
+        label: "Budget"
+        page: "budget"
+    NavBtn:
+        icon: "robot-outline"
+        label: "Lokal"
+        page: "local"
+    NavBtn:
+        icon: "flag-checkered"
+        label: "Phase"
+        page: "phase"
+        badge: str(app.blocker_count) if app.blocker_count else ""
+    NavBtn:
+        icon: "toolbox-outline"
+        label: "Werkzeuge"
+        page: "tools"
+    NavBtn:
+        icon: "cog-outline"
+        label: "Einstellungen"
+        page: "settings"
+    Widget:
+    Btn:
+        icon: "dock-right"
+        label: "Als Monitor andocken"
+        disabled: False
+        on_release: app.set_compact(True)
+    Gap:
+        height: dp(8)
+    Dim:
+        text: "v" + app.version
+        font_size: sp(11.5)
+
+<Activity@BoxLayout>:
+    orientation: "vertical"
+    size_hint_y: None
+    height: dp(170) if app.show_log else dp(40)
+    padding: dp(16), dp(6)
+    spacing: dp(4)
+    canvas.before:
+        Color:
+            rgba: C.CARD
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(12)]
+    BoxLayout:
+        size_hint_y: None
+        height: dp(28)
+        spacing: dp(8)
+        Glyph:
+            icon: "loading" if app.busy else app.status_icon
+            text_color: C.ACCENT if app.busy else app.status_color
+            size_hint_x: None
+            width: dp(20)
+        T:
+            text: app.status
+            bold: app.busy
+            shorten: True
+            shorten_from: "right"
+            pos_hint: {"center_y": .5}
+        Btn:
+            icon: "delete-outline"
+            height: dp(28)
+            width: dp(28)
+            padding: dp(4), 0
+            concealed: not app.activity
+            blocked: not app.activity
+            on_release: app.clear_output()
+        Btn:
+            icon: "chevron-down" if app.show_log else "chevron-up"
+            height: dp(28)
+            width: dp(28)
+            padding: dp(4), 0
+            disabled: False
+            on_release: app.show_log = not app.show_log
+    ScrollView:
+        do_scroll_x: False
+        opacity: 1 if app.show_log else 0
+        bar_width: dp(6)
+        T:
+            id: log
+            markup: True
+            font_size: sp(12.5)
+            color: C.DIM
+            text: app.activity or "Noch keine Aktivität. Ergebnisse von Gate, Review, Delegation usw. erscheinen hier."
+
+<FullView@Background>:
+    Rail:
     BoxLayout:
         orientation: "vertical"
-        size_hint_y: None
-        height: min(dp(150), output.height + dp(44)) if app.output else dp(22)
-        spacing: dp(6)
+        padding: dp(24), dp(16), dp(24), dp(14)
+        spacing: dp(14)
         BoxLayout:
             size_hint_y: None
-            height: dp(38) if app.output else dp(22)
-            T:
-                text: app.status
-                bold: bool(app.output)
-                color: C.TEXT if app.output or app.busy else C.DIM
+            height: dp(48)
+            spacing: dp(12)
+            BoxLayout:
+                orientation: "vertical"
+                T:
+                    text: app.project_name
+                    font_size: sp(20)
+                    bold: True
+                    shorten: True
+                Dim:
+                    text: app.project_path
+                    shorten: True
+                    shorten_from: "left"
+            Tag:
+                text: "eingerichtet" if app.managed else "globaler Modus"
+                tint: C.LEVEL["green"] if app.managed else C.ACCENT
+                pos_hint: {"center_y": .5}
+            Pill:
                 pos_hint: {"center_y": .5}
             Btn:
-                icon: "close"
-                concealed: not app.output
-                blocked: not app.output
-                on_release: app.clear_output()
-        ScrollView:
-            do_scroll_x: False
-            opacity: 1 if app.output else 0
-            Dim:
-                id: output
-                text: app.output
+                icon: "folder-swap-outline"
+                label: "Projekt"
+                pos_hint: {"center_y": .5}
+                on_release: app.open_project_dialog()
+        ScreenManager:
+            id: pages
+            current: app.page
+            transition: FadeTransition(duration=.12)
+            OverviewPage:
+            BudgetPage:
+            LocalPage:
+            PhasePage:
+            ToolsPage:
+            SettingsPage:
+        Activity:
 
 <MiniView@Background>:
+    orientation: "vertical"
     padding: dp(18), dp(16)
     spacing: dp(12)
     BoxLayout:
@@ -492,36 +1209,16 @@
         Btn:
             icon: "check-decagram-outline"
             label: "Gate"
+            blocked: not app.managed
             on_release: app.do_gate()
         Btn:
             icon: "content-copy"
             label: "Übergabe kopieren"
             on_release: app.do_rollover()
 
-<Field>:
-    font_name: C.FONT
-    font_size: sp(14.5)
-    multiline: False
-    write_tab: False
-    size_hint_y: None
-    height: dp(44)
-    padding: dp(14), dp(12)
-    background_normal: ""
-    background_active: ""
-    background_color: C.BG
-    foreground_color: C.TEXT
-    hint_text_color: C.DIM
-    cursor_color: C.ACCENT
-    canvas.after:
-        Color:
-            rgba: C.ACCENT if self.focus else C.EDGE
-        Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(6))
-            width: 1.2
-
 <Sheet>:
     size_hint: None, None
-    width: min(dp(520), app.window_width - dp(32))
+    width: min(dp(540), app.window_width - dp(32))
     height: body.height
     background: ""
     background_color: C.CLEAR

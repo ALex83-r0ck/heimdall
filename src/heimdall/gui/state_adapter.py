@@ -119,7 +119,7 @@ def countdown(target: datetime, now: datetime) -> str:
 
 def _usage(used: int, limit: int | None, pct: float | None) -> str:
     if not limit:
-        return f"{format_tokens(used)} genutzt · kein Limit gesetzt (Budget → Limits)"
+        return f"{format_tokens(used)} genutzt · kein Limit gesetzt (Limits unter Budget)"
     return f"{format_tokens(used)} / {format_tokens(limit)} ({pct or 0:.0%})"
 
 
@@ -332,6 +332,11 @@ class StateAdapter:
         pulled = pull_missing(cfg.ollama, roles, progress, self._puller)
         self._roles(cfg, fresh=True)
         return f"Geladen: {', '.join(pulled)}" if pulled else "Alle Modelle sind vorhanden"
+
+    def recheck_models(self) -> str:
+        """Ollama sofort neu fragen (setzt auch die Offline-Pause zurück)."""
+        roles = self._roles(self._config(), fresh=True)
+        return ", ".join(f"{r.role.removesuffix('_model')}: {r.model} {r.status}" for r in roles)
 
     def resolve_blocker(self, blocker_id: int) -> str:
         """Blocker abhaken und die zugehörige LoopGuard-Serie zurücksetzen."""

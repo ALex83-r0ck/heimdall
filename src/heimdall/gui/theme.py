@@ -19,6 +19,9 @@ ACCENT = rgba("#7DB7F5")
 ACCENT_HOVER = rgba("#A3CDF9")
 ON_ACCENT = rgba("#0B1A2B")
 BAR = rgba("#41618A")
+RAIL = rgba("#10151C")
+DANGER = rgba("#4A2A2C")
+DANGER_HOVER = rgba("#5E3437")
 CLEAR = [0.0, 0.0, 0.0, 0.0]
 LEVEL = {"green": rgba("#35C27B"), "yellow": rgba("#F2B33D"), "red": rgba("#F0645A")}
 

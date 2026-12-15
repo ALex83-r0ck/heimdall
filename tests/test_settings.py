@@ -17,6 +17,12 @@ def test_set_value_keeps_comments_and_activates_table() -> None:
     assert set_value(out, "budget", "limit_5h", None).count("# limit_5h = 4000000") == 1
 
 
+def test_set_value_prefers_active_table() -> None:
+    text = "# [budget]\n# limit_5h =\n\n[budget]\nwarn_pct = 0.5\n"
+    out = set_value(text, "budget", "limit_5h", 7)
+    assert out.endswith("[budget]\nlimit_5h = 7\nwarn_pct = 0.5\n") and out.startswith("# [budget]")
+
+
 def test_set_value_top_level_and_missing_table() -> None:
     out = set_value("[gate]\nx = 1\n", "", "loop_threshold", 3)
     assert out.startswith("loop_threshold = 3\n[gate]")

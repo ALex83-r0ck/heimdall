@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 8 – Globaler Modus (umgesetzt, Merge und Plugin-Update auf 1.2.0 offen)
+Phase 9 – GUI als vollständige Kommandozentrale (umgesetzt, v1.3.0; Live-Test unter Windows offen)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -12,6 +12,8 @@ Phase 8 – Globaler Modus (umgesetzt, Merge und Plugin-Update auf 1.2.0 offen)
 - Phase 5 – Exakte Transcript-Dedup, `heimdall doctor`, Claude-Code-Plugin + CLAUDE.md-Template, `init-config`, README-Quickstart (Review bestanden, 3 Befunde behoben)
 - Phase 6 – Wochenbudget + Kalibrierung, Routing-Modi, Modellrollen, `delegate`, `review --local`, MCP-Server, `install --desktop` (Review bestanden, 2 Befunde behoben)
 - Phase 7 – GUI (State-Adapter + KivyMD-Dashboard), E2E-Harness, Release v1.1.0 (Review bestanden)
+- Phase 8 – Globaler Modus, gemeinsames Budget, v1.2.0 (gemergt, PR #2)
+- Phase 9 – GUI-Kommandozentrale: Navigationsleiste + 6 Seiten, Aktivitätsprotokoll, Einstellungs-Schreiber, globaler Modus in GUI und MCP, v1.3.0 (Selbst-Review: 1 Befund behoben)
 
 ## Phasenplan
 | Phase | Inhalt | Status |
@@ -25,6 +27,7 @@ Phase 8 – Globaler Modus (umgesetzt, Merge und Plugin-Update auf 1.2.0 offen)
 | 6 | Wochenbudget, Routing, delegate/review --local, Desktop-MCP (Details: PLAN.md) | ✅ |
 | 7 | KivyMD-GUI, E2E-Harness, Release v1.1.0 (Details: PLAN.md) | ✅ |
 | 8 | Globaler Modus: ein Plugin für alle Projekte (Details: PLAN.md) | ✅ |
+| 9 | GUI als vollständige Kommandozentrale, globaler Modus in GUI/MCP (Details: PLAN.md) | ✅ |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -93,10 +96,18 @@ Phase 8 – Globaler Modus (umgesetzt, Merge und Plugin-Update auf 1.2.0 offen)
 - Phase 8: „eingerichtet“ = eigenes `.heimdall/` (`config.is_project`, schließt das globale `~/.heimdall` aus); sonst Daten unter `~/.heimdall/projects/<name-hash>/`, kein Gate, kein STATE.md, kein Sub-Agent-Vertrag, kein Routing
 - Budget, Dedup und Transcript-Cursor global (`budgetdb.py`): DB öffnet erst bei Zugriff; gesperrt → Hook überspringt nach max. ~2 s, der nächste bucht nach. `ingest` läuft in einer Transaktion
 - Verbrauch aus Projekt-DBs (≤1.1.1) wird inkrementell übernommen, Marker über feste `db_id` (Pfad wäre bei verschobenen Ordnern falsch)
-- Offen: GUI und MCP arbeiten weiter nur mit eingerichteten Projekten
+- ~~Offen: GUI und MCP arbeiten weiter nur mit eingerichteten Projekten~~ → Phase 9
+
+- Phase 9: GUI öffnet jeden Ordner (Unterordner → `find_root`; Home und `~/.heimdall` abgelehnt); Gate, Review, Delegation, Phase/Schritt/Blocker, PLAN-Bestätigung nur eingerichtet (`NEEDS_SETUP`)
+- MCP: `Tool.needs_project` für lock/gate/delegate/review/loop; status/budget/trim/rollover/check_handoff auch im globalen Modus (Daten nur unter `~/.heimdall/projects/`)
+- Einstellungen (`settings.py`): kuratierte Liste statt freiem TOML-Editor; schreibt nur Heimdall-Dateien, nie pyproject.toml; zeilengenaues Patchen (kein tomlkit → keine neue Dependency), danach `load_config` als Prüfung, sonst Rollback; `.bak`; Hinweis bei Überschreibung durch höhere Ebene; Gate-Werte nur je Projekt
+- Budget-Limits speichert die GUI global (ein Kontingent für alle Projekte); Modell-Einstellungen auf der Lokal-Seite ebenso
+- „Projekt einrichten“ in der GUI: Hooks standardmäßig aus (kommen vom globalen Plugin, sonst doppelte Zählung), CLAUDE.md-Regeln standardmäßig an
+- PLAN.md bestätigen (`plan.confirm`) nur nach Rückfrage; PLAN.md steht derzeit auf „verändert“ (Phase 8/9 nachgetragen) – bewusst nicht automatisch neu gelockt
+- GUI-Check unter Xvfb/Linux (Roboto): Pfeile/Häkchen fehlen dort in der Schrift; unter Windows (Segoe UI) vorhanden. Protokoll nutzt daher „OK/FEHLER“
 
 ## Nächster Schritt
-Branch `feat/global-mode` mergen, Plugin auf 1.2.0 mit Scope `user` installieren. Danach 5h-Limit (vorläufig 4M) an `/usage` nachkalibrieren (Woche 28M, Reset Do 16:00). Zurückgestellt: Lizenz, Linux/macOS.
+Branch `claude/confident-bell-a4fagm` prüfen und mergen, unter Windows `uv sync --extra gui` + `heimdall gui` live testen (Schrift, Andocken, Verknüpfung). Plugin auf 1.3.0 (Scope `user`). Limits jetzt in der GUI unter Budget setzen (5h 4M, Woche 28M, Reset Do 16) und mit `/usage` abgleichen. Danach PLAN.md in der GUI bestätigen. Zurückgestellt: Lizenz, Linux/macOS.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

@@ -270,10 +270,13 @@ def set_value(text: str, table: str, key: str, value: Any) -> str:
     nl = "\r\n" if "\r\n" in text else "\n"
     entry = f"{key} = {toml_value(value)}{nl}" if value is not None else None
     if table:
-        header = next(
-            (i for i, ln in enumerate(lines) if (m := _HEADER.match(ln)) and m.group(2) == table),
-            None,
-        )
+        headers = [
+            (i, bool(m.group(1)))
+            for i, ln in enumerate(lines)
+            if (m := _HEADER.match(ln)) and m.group(2) == table
+        ]
+        # aktiver Kopf vor auskommentiertem: sonst entstünde die Tabelle doppelt
+        header = min(headers, key=lambda h: (h[1], h[0]))[0] if headers else None
         if header is None and entry is None:
             return text
         if header is None:

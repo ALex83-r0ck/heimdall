@@ -2,6 +2,26 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
+## [1.3.0] – 2026-12-15
+
+### Neu
+
+- **GUI als vollständige Kommandozentrale:** Navigationsleiste mit Übersicht, Budget, Lokal, Phase,
+  Werkzeuge und Einstellungen; Aktivitätsprotokoll statt einzeiliger Ausgabe.
+- **Einstellungen ohne Texteditor** (`heimdall.settings`): Limits, Reset, Ampel, Agenten,
+  Ollama-Modelle, Kontext, LoopGuard, Gate – global oder je Projekt, kommentarerhaltend, mit
+  Backup, Validierung und Hinweis, wenn eine höhere Ebene den Wert überschreibt.
+- GUI: Phase setzen, Schritte und Blocker eintragen, PLAN.md bestätigen, Build-only-Gate,
+  LoopGuard zurücksetzen, Abgleich entfernen, Übergabe mit Ziel/nächstem Schritt, Log kürzen,
+  Sub-Agent-Rückgabe prüfen, Status und Bilanz, Projekt einrichten, `init-config`,
+  Claude-Desktop-Eintrag, Verknüpfung, Ollama neu prüfen.
+
+### Geändert
+
+- GUI und MCP öffnen auch nicht eingerichtete Ordner (globaler Modus). Gate, Review, Delegation,
+  LoopGuard-Meldungen und PLAN-Lock bleiben eingerichteten Projekten vorbehalten.
+- Ohne Limit zeigen die Ringe „–“ statt eines irreführenden „0 % · Im Rahmen“.
+
 ## [1.2.0] – 2026-12-15
 
 ### Neu
