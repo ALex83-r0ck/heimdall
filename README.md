@@ -155,13 +155,22 @@ Tools: `heimdall_status`, `heimdall_brainstorm_lock`, `heimdall_gate`, `heimdall
 
 ```bash
 uv sync --extra gui          # oder: uv tool install "heimdall[gui] @ git+https://github.com/ALex83-r0ck/heimdall"
-uv run heimdall gui
+uv run heimdall gui --shortcut   # Windows: Symbol „Heimdall“ auf Desktop und im Startmenü
+uv run heimdall gui              # oder direkt starten
 ```
 
-Vier Panels, alle 2,5 s aktualisiert: Budget & Pacing, Hybrid-Routing & Ollama, Phase & Gate,
-LoopGuard & Projekt. Budget kalibrieren, Modus umschalten, Gate und lokales Review starten,
-Modelle laden und den Handoff in die Zwischenablage kopieren geht direkt per Klick. Aktionen
-laufen im Hintergrund, immer eine zur Zeit. „Doctor & Update“ fragt beim Klick die GitHub-API
+Die Verknüpfung startet ohne Konsolenfenster und öffnet das zuletzt genutzte Projekt. Sie zeigt auf
+die Umgebung, in der sie angelegt wurde. Ein `uv sync` ohne `--extra gui` entfernt dort Kivy; das
+Symbol meldet dann, was nachzuinstallieren ist.
+
+**Dashboard:** Ringe für 5-Stunden-Fenster, Woche und Kontext, Verbrauch pro Stunde, Routing mit
+Modellstatus sowie Phase, Gate und Blocker, alle 2,5 s aktualisiert. **Monitor:** „Andocken“ macht
+daraus ein schmales Fenster am rechten Bildschirmrand, das über anderen Fenstern bleibt. Die
+zuletzt genutzte Ansicht öffnet sich beim nächsten Start wieder.
+
+ Budget kalibrieren, Modus umschalten, Gate und lokales Review starten,
+Aufgaben lokal delegieren, Modelle laden und den Handoff in die Zwischenablage kopieren geht direkt per Klick. Aktionen
+laufen im Hintergrund, immer eine zur Zeit. „Diagnose“ fragt beim Klick die GitHub-API
 nach der neuesten Version; sonst verlässt nichts die Maschine.
 
 Unter Linux und macOS braucht das Extra die Cairo-Header (`libcairo2-dev` bzw. `brew install

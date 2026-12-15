@@ -25,6 +25,8 @@ from heimdall.gate import (
     gate_text,
     phase_gate,
 )
+from heimdall.gui import projects
+from heimdall.gui.shortcut import create_shortcuts
 from heimdall.hooks import ALLOW, HookInput, HookOutput, post_tool_use, stop, user_prompt_submit
 from heimdall.initconfig import init_config
 from heimdall.installer import install
@@ -141,7 +143,12 @@ def _parser() -> argparse.ArgumentParser:
     rv.add_argument("--local", action="store_true", required=True, help="auf Ollama ausführen")
     rv.add_argument("--base", help="Git-Referenz für den Diff (Default aus Config)")
     sub.add_parser("mcp", help="MCP-Server über stdio (Claude Desktop)")
-    sub.add_parser("gui", help="KivyMD-Kommandozentrale (Extra: `uv sync --extra gui`)")
+    gu = sub.add_parser("gui", help="KivyMD-Kommandozentrale (Extra: `uv sync --extra gui`)")
+    gu.add_argument(
+        "--shortcut",
+        action="store_true",
+        help="statt zu starten: Verknüpfung auf Desktop und im Startmenü anlegen (Windows)",
+    )
 
     hk = sub.add_parser("hook", help="Claude-Code-Hook-Adapter (JSON auf stdin)")
     hk.add_argument("hook_cmd", choices=["post-tool-use", "stop", "user-prompt-submit"])
@@ -318,6 +325,22 @@ def _run_mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_gui(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
+    # Ohne --root und außerhalb eines Projekts: zuletzt geöffnetes Projekt.
+    is_project = (cfg.root / ".heimdall").is_dir()
+    root = cfg.root if args.root or is_project else None
+    if not args.shortcut:
+        gui.launch(root)
+        return 0
+    if not gui.available():
+        raise ValueError(gui.MISSING_EXTRA)
+    links = create_shortcuts()
+    if is_project:
+        projects.remember(cfg.root)
+    print("\n".join(f"OK {link}" for link in links))
+    return 0
+
+
 def _run_models(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     roles = role_status(cfg.ollama, installed_models(cfg.ollama))
     pulled: list[str] = []
@@ -389,8 +412,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.cmd == "trim":
             return _run_trim(args, cfg)
         if args.cmd == "gui":
-            gui.launch(cfg.root)
-            return 0
+            return _run_gui(args, cfg)
         if args.cmd == "status":
             rep = status(cfg)
             _emit(args, rep, format_status(rep))

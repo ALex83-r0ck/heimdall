@@ -43,3 +43,25 @@ Heimdall als hybrider Cloud/Lokal-Orchestrator mit 5h- und Wochenbudget, lokaler
 - Alle 4 Panels zeigen Live-Daten aus DuckDB/Config und führen budget set, mode, gate, review --local, rollover mit Clipboard und models pull fehlerfrei aus
 - tests/test_e2e_harness.py läuft komplett grün
 - ruff check, ruff format --check, mypy und pytest sind grün; Release v1.1.0 ist auf GitHub veröffentlicht
+
+## Phase 8 – Globaler Modus: ein Plugin für die ganze Claude-Installation
+
+Nutzerwunsch (2026-12-15): Heimdall wird einmal global installiert (Plugin, Scope `user`) und gehört
+zur Claude-Instanz. Kein Einrichten pro Projekt, keine ungefragten Dateien in Projektordnern.
+
+### Arbeitspakete
+1. Globales Datenverzeichnis `~/.heimdall/` mit `config.toml` und DuckDB; Rangfolge: Defaults < global < Projekt
+2. Budget projektübergreifend in der globalen DB (passt zu `/usage`); LoopGuard/Telemetrie je Projekt getrennt
+3. Hooks: ohne Projekt-Einrichtung nur Budget, Rollover-Hinweis, LoopGuard und Trimmer; Build-Gate, STATE.md
+   und Blocker-Einträge nur bei vorhandenem `.heimdall/` im Projekt; Nicht-Git-Ordner → Stop-Hook ohne Fehler
+4. Rollover-Handoff ohne Projekt-Einrichtung global ablegen (`~/.heimdall/handoffs/<projekt>.md`)
+5. `init-config --global`, doctor für globalen Modus, README; Limits 4M/28M (Reset Do 16:00) global übernehmen
+
+### Akzeptanzkriterien
+- Hooks in leerem Ordner, Git-Repo und Nicht-Git-Ordner: Exit 0, keine neue Datei im Projekt (Test)
+- Verbrauch aus zwei Projekten ergibt eine gemeinsame Ampel ohne Doppelzählung (Test)
+- Eingerichtete Projekte verhalten sich wie in v1.1.1; keine doppelten Hooks im Heimdall-Repo
+- Parallele Sessions: DuckDB-Lock auf der globalen DB führt nicht zu Fehlern oder spürbarer Wartezeit
+
+### Nicht Teil der Phase
+- Linux/macOS-Tests und Lizenz (vom Nutzer zurückgestellt)

@@ -15,13 +15,21 @@ def available() -> bool:
     return all(find_spec(name) is not None for name in ("kivy", "kivymd"))
 
 
-def launch(root: Path) -> None:
-    """Startet die App; wirft ValueError mit Anleitung, wenn Extra oder Projekt fehlt."""
+def launch(root: Path | None = None) -> None:
+    """Startet die App; wirft ValueError mit Anleitung, wenn das Extra fehlt.
+
+    Ohne `root` öffnet sie das zuletzt genutzte Projekt, sonst den Projektdialog.
+    """
     if not available():
         raise ValueError(MISSING_EXTRA)
+    from heimdall.gui import projects
     from heimdall.gui.state_adapter import StateAdapter
 
+    if root is None:
+        root = next(iter(projects.recent()), None)
     adapter = StateAdapter(root)
+    if adapter.root is not None:
+        projects.remember(adapter.root)
     from heimdall.gui.app import run_app
 
     run_app(adapter)
