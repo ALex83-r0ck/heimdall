@@ -80,10 +80,12 @@ Phase 5 fertig. Offen: Push nach origin (main ist mehrere Commits voraus, Plugin
 
 ### Letzte Schritte
 - 2026-12-14 19:24 – Rollover → handoff.md (1170 Zeichen)
+- 2026-12-15 07:37 – Rollover → handoff.md (1387 Zeichen)
+- 2026-12-15 07:41 – Rollover → handoff.md (1425 Zeichen)
 
 ### Token-Budget (5h)
-- Ampel: GRÜN – genutzt 0 (kein Limit gesetzt)
-- Burn-Rate: 0/h
-- Stundenscheiben (alt→neu): 0 | 0 | 0 | 0 | 0
+- Ampel: GRÜN – genutzt 967.1k (kein Limit gesetzt)
+- Burn-Rate: 967.1k/h
+- Stundenscheiben (alt→neu): 0 | 0 | 0 | 0 | 967.1k
 - Empfehlung: max_parallel_agents=3
 <!-- heimdall:end -->
