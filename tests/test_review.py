@@ -73,6 +73,17 @@ def test_contradictory_verdicts_count_as_issues() -> None:
     assert empty.findings == ["s"]
 
 
+def test_no_defect_phrases_are_dropped_but_real_findings_stay() -> None:
+    def verdict(finding: str) -> str:
+        data = {"verdict": "PASS", "findings": [finding], "summary": ""}
+        return LocalReviewResult.model_validate(data).verdict
+
+    assert verdict("No defects found in the provided diff.") == "PASS"
+    assert verdict("None") == "PASS"
+    for real in ("No bounds check in a.py:3", "No error handling", "a.py:1 - no issues: wrong"):
+        assert verdict(real) == "ISSUES"
+
+
 def test_base_cannot_inject_git_options(cfg: HeimdallConfig) -> None:
     with pytest.raises(ValueError, match="Git-Referenz"):
         collect_diff(cfg.root, "--output=/tmp/x")

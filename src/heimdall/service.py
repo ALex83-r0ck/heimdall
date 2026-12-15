@@ -4,6 +4,7 @@ Jede Funktion öffnet die DuckDB nur kurz: Gate- und Modell-Läufe halten nie de
 damit parallele Hooks, MCP-Server und GUI sich nicht gegenseitig blockieren.
 """
 
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import NamedTuple
@@ -29,14 +30,18 @@ class Session(NamedTuple):
     state: StateStore
 
 
+_DB_LOCK = threading.RLock()  # GUI: Aktualisierung und Aktionen laufen in mehreren Threads
+
+
 @contextmanager
 def open_session(cfg: HeimdallConfig) -> Iterator[Session]:
-    con = connect(cfg.db_file)
-    try:
-        ledger = BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
-        yield Session(con, ledger, StateStore(con, cfg.state_path, ledger))
-    finally:
-        con.close()
+    with _DB_LOCK:
+        con = connect(cfg.db_file)
+        try:
+            ledger = BudgetLedger(con, cfg.budget_limit, settings=cfg.budget)
+            yield Session(con, ledger, StateStore(con, cfg.state_path, ledger))
+        finally:
+            con.close()
 
 
 def run_gate(

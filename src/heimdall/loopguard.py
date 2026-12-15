@@ -110,7 +110,7 @@ class LoopGuard:
         if by_det or by_sem:
             matched_by = "both" if by_det and by_sem else "deterministic" if by_det else "semantic"
         if matched_by and streak == t and self._state:
-            self._state.add_blocker(self._blocker_text(event, streak))
+            self._state.add_blocker(self._blocker_text(event, streak), event.session)
             self._state.render()
         return LoopVerdict(
             status=LoopStatus.BLOCKED if matched_by else LoopStatus.OK,

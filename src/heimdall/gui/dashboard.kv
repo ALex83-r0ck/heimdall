@@ -1,0 +1,180 @@
+#:import dp kivy.metrics.dp
+
+<TextLine@MDLabel>:
+    adaptive_height: True
+    font_style: "Body"
+    role: "medium"
+
+<Heading@MDLabel>:
+    adaptive_height: True
+    font_style: "Title"
+    role: "medium"
+    bold: True
+
+<Row@MDBoxLayout>:
+    adaptive_height: True
+    spacing: dp(8)
+
+<Panel>:
+    orientation: "vertical"
+    style: "outlined"
+    padding: dp(16)
+    spacing: dp(10)
+    size_hint_min_y: self.minimum_height
+
+<GaugeView>:
+    orientation: "vertical"
+    adaptive_height: True
+    spacing: dp(4)
+    TextLine:
+        text: root.caption
+    MDLinearProgressIndicator:
+        size_hint_y: None
+        height: dp(8)
+        value: root.percent
+        indicator_color: root.color
+    TextLine:
+        text: root.text
+        role: "small"
+
+<CommandButton>:
+    style: "outlined"
+    disabled: app.busy and not root.always
+    MDButtonText:
+        text: root.label
+
+<Dashboard>:
+    orientation: "vertical"
+    md_bg_color: app.theme_cls.backgroundColor
+
+    MDBoxLayout:
+        adaptive_height: True
+        padding: dp(16), dp(10)
+        spacing: dp(12)
+        MDLabel:
+            text: "Heimdall"
+            adaptive_height: True
+            font_style: "Headline"
+            role: "small"
+            size_hint_x: None
+            width: dp(140)
+        TextLine:
+            id: project
+            pos_hint: {"center_y": .5}
+            shorten: True
+            shorten_from: "left"
+        TextLine:
+            id: ampel
+            pos_hint: {"center_y": .5}
+            halign: "right"
+            bold: True
+            size_hint_x: None
+            width: dp(170)
+
+    MDScrollView:
+        do_scroll_x: False
+        MDGridLayout:
+            id: grid
+            cols: 2 if root.width >= dp(900) else 1
+            adaptive_height: True
+            padding: dp(16), 0, dp(16), dp(16)
+            spacing: dp(16)
+
+            Panel:
+                Heading:
+                    text: "Budget & Pacing"
+                GaugeView:
+                    id: five_hour
+                GaugeView:
+                    id: weekly
+                TextLine:
+                    id: burn
+                TextLine:
+                    id: agents
+                GaugeView:
+                    id: context
+                Row:
+                    CommandButton:
+                        label: "Budget kalibrieren"
+                        on_release: app.open_budget_dialog()
+                    CommandButton:
+                        label: "Rollover & Handoff kopieren"
+                        on_release: app.do_rollover()
+                Widget:
+
+            Panel:
+                Heading:
+                    text: "Hybrid-Routing & Ollama"
+                Row:
+                    id: modes
+                TextLine:
+                    id: routing
+                TextLine:
+                    id: roles
+                TextLine:
+                    id: cooldown
+                CommandButton:
+                    id: pull
+                    label: "Fehlende Modelle pullen"
+                    on_release: app.do_pull()
+                Widget:
+
+            Panel:
+                Heading:
+                    text: "Phase & Gate"
+                TextLine:
+                    id: phase
+                TextLine:
+                    id: stack
+                    role: "small"
+                TextLine:
+                    id: last_gate
+                MDBoxLayout:
+                    id: blockers
+                    orientation: "vertical"
+                    adaptive_height: True
+                    spacing: dp(6)
+                Row:
+                    CommandButton:
+                        label: "Gate jetzt prüfen"
+                        on_release: app.do_gate()
+                    CommandButton:
+                        label: "Lokales Diff-Review starten"
+                        on_release: app.do_review()
+                Widget:
+
+            Panel:
+                Heading:
+                    text: "LoopGuard, Einsparungen & Projekt"
+                TextLine:
+                    id: savings
+                TextLine:
+                    id: loops
+                TextLine:
+                    id: doctor
+                Row:
+                    CommandButton:
+                        label: "Projekt wechseln"
+                        on_release: app.open_project_dialog()
+                    CommandButton:
+                        label: "Doctor & Update"
+                        on_release: app.do_doctor()
+                Widget:
+
+    MDDivider:
+
+    MDBoxLayout:
+        orientation: "vertical"
+        size_hint_y: None
+        height: dp(130)
+        padding: dp(16), dp(8)
+        spacing: dp(4)
+        TextLine:
+            id: status
+            text: "Bereit"
+            bold: True
+        MDScrollView:
+            do_scroll_x: False
+            TextLine:
+                id: output
+                role: "small"

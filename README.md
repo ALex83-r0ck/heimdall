@@ -41,7 +41,7 @@ heimdall rollover      # schreibt .heimdall/handoff.md
 
 - Python 3.13+, Umgebung via `uv`
 - Pydantic V2 · DuckDB · Ollama (lokale Inferenz/Embeddings)
-- UI optional: Kivy/KivyMD oder CLI/TUI
+- UI optional: Kivy/KivyMD 2 (Extra `gui`)
 
 ## Setup
 
@@ -70,6 +70,7 @@ uv run heimdall models [--pull-missing]  # Ollama-Rollen prüfen, fehlende Model
 uv run heimdall delegate --task "…" --files src/a.py   # Teilpaket lokal umsetzen, inkl. Build-Gate
 uv run heimdall review --local     # Diff lokal gegen PLAN.md prüfen: PASS (0) | ISSUES (2)
 uv run heimdall install --desktop  # MCP-Server in Claude Desktop registrieren
+uv run heimdall gui                # Desktop-Kommandozentrale (uv sync --extra gui)
 uv run heimdall rollover           # .heimdall/handoff.md (≤2500 Zeichen) für neue Session
 uv run heimdall check-handoff out.txt  # Sub-Agent-Vertrag prüfen, auf ≤1200 Zeichen kürzen
 ```
@@ -145,6 +146,22 @@ Pfad) entgegen, akzeptieren aber nur Projekte, in denen `heimdall install` gelau
 Tools: `heimdall_status`, `heimdall_brainstorm_lock`, `heimdall_gate`, `heimdall_delegate`,
 `heimdall_review_local`, `heimdall_loop_record`, `heimdall_trim`, `heimdall_budget`,
 `heimdall_rollover`, `heimdall_check_handoff`.
+
+## Desktop-GUI
+
+```bash
+uv sync --extra gui          # oder: uv tool install "heimdall[gui] @ git+https://github.com/ALex83-r0ck/heimdall"
+uv run heimdall gui
+```
+
+Vier Panels, alle 2,5 s aktualisiert: Budget & Pacing, Hybrid-Routing & Ollama, Phase & Gate,
+LoopGuard & Projekt. Budget kalibrieren, Modus umschalten, Gate und lokales Review starten,
+Modelle laden und den Handoff in die Zwischenablage kopieren geht direkt per Klick. Aktionen
+laufen im Hintergrund, immer eine zur Zeit. „Doctor & Update“ fragt beim Klick die GitHub-API
+nach der neuesten Version; sonst verlässt nichts die Maschine.
+
+Unter Linux und macOS braucht das Extra die Cairo-Header (`libcairo2-dev` bzw. `brew install
+cairo pkg-config`). CLI und MCP-Server kommen ohne Kivy aus.
 
 ## Qualitäts-Gate
 

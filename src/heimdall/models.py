@@ -209,6 +209,12 @@ class DelegateResult(_Model):
     text: str  # Sub-Agent-Vertrag (STATUS/FILES/DELTA/BLOCKER)
 
 
+_NO_FINDING = re.compile(
+    r"(?:no|keine)\s+(?:\w+\s+)?(?:defects?|issues?|problems?|bugs?|fehler|mängel)\b[^:;]*$|none\.?$",
+    re.IGNORECASE,
+)
+
+
 class LocalReviewResult(_Model):
     verdict: Literal["PASS", "ISSUES"]
     findings: list[Annotated[str, _clip(300)]]
@@ -221,6 +227,8 @@ class LocalReviewResult(_Model):
         if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
             return data
         findings = [f for f in data["findings"] if not isinstance(f, str) or f.strip()]
+        if data.get("verdict") == "PASS":  # „No defects found“ ist kein Fund
+            findings = [f for f in findings if not _NO_FINDING.match(str(f))]
         if data.get("verdict") == "ISSUES" and not findings:
             findings = [data.get("summary") or "ISSUES ohne Begründung"]
         verdict = "ISSUES" if findings else data.get("verdict")

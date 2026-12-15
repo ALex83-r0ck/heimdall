@@ -1,0 +1,38 @@
+# Changelog
+
+Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
+
+## [1.1.0] – 2026-12-15
+
+Erstes veröffentlichtes Release.
+
+### Neu
+
+- **Wochenbudget:** 7-Tage-Fenster mit festem Reset neben dem rollierenden 5h-Fenster. Die
+  strengere Ampel bestimmt `effective_status` und `max_parallel_agents`.
+- **`heimdall budget set`:** Verbrauch externer Claude-Sessions einrechnen (Tokens oder Prozent).
+- **Hybrid-Routing:** `heimdall mode hybrid_auto | cloud_only | local_only`. Bei Gelb/Rot lenkt
+  der Prompt-Hook auf lokale Modelle, sofern diese vorhanden sind.
+- **Modellrollen:** `fast_model`, `coder_model`, `review_model`; `heimdall models --pull-missing`.
+- **`heimdall delegate`:** Teilpakete lokal umsetzen, mit Build-Gate, Retry, Rollback und LoopGuard.
+- **`heimdall review --local`:** Diff-Review gegen die Akzeptanzkriterien aus `PLAN.md`.
+- **Claude Desktop:** MCP-Server `heimdall mcp` mit zehn Tools, `heimdall install --desktop`.
+- **`heimdall gui`:** KivyMD-Kommandozentrale (Extra `gui`).
+- **`heimdall status`** und `heimdall gate --build-only`.
+
+### Geändert
+
+- `ollama.model` heißt jetzt `ollama.fast_model`; der alte Name funktioniert weiter.
+- Cloud-Modelle von Ollama (`…-cloud`) werden in der Konfiguration abgelehnt.
+- Gebuchte Nachrichten werden 8 Tage statt 24 Stunden gemerkt, passend zum Wochenfenster.
+
+### Behoben
+
+- Gate-Befehle erben kein stdin mehr und werden bei Zeitüberschreitung samt Kindprozessen beendet.
+
+### Bekannte Einschränkungen
+
+- KivyMD 1.2.0 lässt sich mit `uv` nicht nutzen (Paketierungsfehler); benötigt wird 2.x.
+- Unter Linux und macOS baut das GUI-Extra `pycairo` aus dem Quellcode (Cairo-Header nötig).
+- Kleine Review-Modelle melden Fehlalarme; `review --local` ist ein Vorfilter.
+- Getestet unter Windows 11; Linux und macOS sind ungetestet.

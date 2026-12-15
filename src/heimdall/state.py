@@ -230,7 +230,9 @@ class BudgetLedger:
 LEVEL_LABEL = {"green": "GRÜN", "yellow": "GELB", "red": "ROT"}
 
 
-def _k(n: int) -> str:
+def format_tokens(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M"
     return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
 
 
@@ -244,8 +246,12 @@ def local_label(ts: datetime) -> str:
 
 
 def _weekly_line(w: WeeklyStatus) -> str:
-    used = f"{_k(w.tokens)} / {_k(w.limit)} ({w.used_pct or 0:.0%})" if w.limit else _k(w.tokens)
-    rest = f"verbleibend {_k(w.remaining or 0)}" if w.limit else "kein Limit gesetzt"
+    used = (
+        f"{format_tokens(w.tokens)} / {format_tokens(w.limit)} ({w.used_pct or 0:.0%})"
+        if w.limit
+        else format_tokens(w.tokens)
+    )
+    rest = f"verbleibend {format_tokens(w.remaining or 0)}" if w.limit else "kein Limit gesetzt"
     return (
         f"- Woche: {LEVEL_LABEL[w.level]} – genutzt {used}, {rest},"
         f" Reset {local_label(w.resets_at)}"
@@ -256,12 +262,14 @@ def budget_lines(b: BudgetStatus) -> list[str]:
     """Kompakte Budget-Zeilen für STATE.md und `heimdall budget`."""
     label = LEVEL_LABEL[b.effective_status]
     if b.budget:
-        used = f"{_k(b.window_tokens)} / {_k(b.budget)} ({b.used_pct or 0:.0%})"
-        head = f"- Ampel: {label} – genutzt {used}, verbleibend {_k(b.remaining or 0)}"
+        used = (
+            f"{format_tokens(b.window_tokens)} / {format_tokens(b.budget)} ({b.used_pct or 0:.0%})"
+        )
+        head = f"- Ampel: {label} – genutzt {used}, verbleibend {format_tokens(b.remaining or 0)}"
     else:
-        head = f"- Ampel: {label} – genutzt {_k(b.window_tokens)} (kein Limit gesetzt)"
+        head = f"- Ampel: {label} – genutzt {format_tokens(b.window_tokens)} (kein Limit gesetzt)"
     pace = (
-        f" (Pace {_k(b.hourly_pace)}/h{', ÜBERSCHRITTEN' if b.over_pace else ''})"
+        f" (Pace {format_tokens(b.hourly_pace)}/h{', ÜBERSCHRITTEN' if b.over_pace else ''})"
         if b.hourly_pace
         else ""
     )
@@ -271,8 +279,8 @@ def budget_lines(b: BudgetStatus) -> list[str]:
     return [
         head,
         *([_weekly_line(b.weekly)] if b.weekly else []),
-        f"- Burn-Rate: {_k(b.hour_tokens)}/h{pace}{eta}",
-        f"- Stundenscheiben (alt→neu): {' | '.join(_k(x) for x in b.slices)}",
+        f"- Burn-Rate: {format_tokens(b.hour_tokens)}/h{pace}{eta}",
+        f"- Stundenscheiben (alt→neu): {' | '.join(format_tokens(x) for x in b.slices)}",
         f"- Empfehlung: {advice}",
     ]
 
@@ -303,9 +311,11 @@ class StateStore:
             [self._clock(), self.phase(), text],
         )
 
-    def add_blocker(self, text: str) -> int:
+    def add_blocker(self, text: str, session: str | None = None) -> int:
+        """`session`: LoopGuard-Serie, die den Blocker ausgelöst hat."""
         return self._insert_returning_id(
-            "INSERT INTO blockers (ts, text) VALUES (?, ?) RETURNING id", [self._clock(), text]
+            "INSERT INTO blockers (ts, text, session) VALUES (?, ?, ?) RETURNING id",
+            [self._clock(), text, session],
         )
 
     def resolve_blocker(self, blocker_id: int) -> bool:
@@ -314,6 +324,12 @@ class StateStore:
             [blocker_id],
         ).fetchone()
         return row is not None
+
+    def blocker_session(self, blocker_id: int) -> str | None:
+        row = self._con.execute(
+            "SELECT session FROM blockers WHERE id = ?", [blocker_id]
+        ).fetchone()
+        return row[0] if row else None
 
     def _insert_returning_id(self, sql: str, params: list[object]) -> int:
         row = self._con.execute(sql, params).fetchone()

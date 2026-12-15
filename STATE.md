@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 7 – KivyMD Desktop-GUI, End-to-End-Harness-Test & Release v1.1.0
+Phase 7 abgeschlossen (v1.1.0) – nächste Phase noch nicht festgelegt
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -11,6 +11,7 @@ Phase 7 – KivyMD Desktop-GUI, End-to-End-Harness-Test & Release v1.1.0
 - Phase 4 – Dual-Signatur-LoopGuard, BudgetGovernor (5h-Pacing), Context-/Cache-Watcher + `heimdall rollover`, `heimdall check-handoff` (Review bestanden)
 - Phase 5 – Exakte Transcript-Dedup, `heimdall doctor`, Claude-Code-Plugin + CLAUDE.md-Template, `init-config`, README-Quickstart (Review bestanden, 3 Befunde behoben)
 - Phase 6 – Wochenbudget + Kalibrierung, Routing-Modi, Modellrollen, `delegate`, `review --local`, MCP-Server, `install --desktop` (Review bestanden, 2 Befunde behoben)
+- Phase 7 – GUI (State-Adapter + KivyMD-Dashboard), E2E-Harness, Release v1.1.0 (Review bestanden)
 
 ## Phasenplan
 | Phase | Inhalt | Status |
@@ -22,7 +23,7 @@ Phase 7 – KivyMD Desktop-GUI, End-to-End-Harness-Test & Release v1.1.0
 | 4 | Dual-LoopGuard, Budget-Pacing, Rollover, Sub-Agent-Vertrag | ✅ |
 | 5 | Exakte Dedup, doctor, Plugin/CLAUDE.md-Template, init-config | ✅ |
 | 6 | Wochenbudget, Routing, delegate/review --local, Desktop-MCP (Details: PLAN.md) | ✅ |
-| 7 | KivyMD-GUI, E2E-Harness, Release v1.1.0 (Details: PLAN.md) | 🔄 |
+| 7 | KivyMD-GUI, E2E-Harness, Release v1.1.0 (Details: PLAN.md) | ✅ |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -80,8 +81,14 @@ Phase 7 – KivyMD Desktop-GUI, End-to-End-Harness-Test & Release v1.1.0
 - MCP-Server akzeptiert nur Projekte mit `.heimdall/` (Gate führt Befehle aus der Projekt-Config aus); Desktop-Eintrag nutzt absoluten Interpreter-Pfad statt `uv`
 - Live getestet mit qwen2.5:3b: delegate ok; review liefert Fehlalarme → nur Vorfilter. `qwen2.5-coder:7b` lokal nicht vorhanden und ungetestet
 
+- Phase 7 – KivyMD 2.x statt 1.2: `setup.py` von 1.2.0 trennt am ersten `kivymd/` im Pfad und verliert im uv-Cache alle `.kv`-Dateien
+- GUI: Logik nur in `gui/state_adapter.py` (headless getestet), `gui/app.py` rein darstellend; DB-Zugriffe im Prozess per Lock serialisiert; eine Aktion zur Zeit im Hintergrund-Thread
+- KV-Widgetnamen dürfen nicht mit Kivys Factory kollidieren (`Line`, `ActionButton`)
+- Blocker merken sich ihre LoopGuard-Session, „Behoben“ setzt die Serie mit zurück
+- Update-Prüfung (GitHub-API) nur auf Klick
+
 ## Nächster Schritt
-Phase 7 gemäß PLAN.md: GUI-Extra + State-Adapter, 4-Panel-Dashboard, E2E-Harness, Release v1.1.0.
+v1.1.0 veröffentlicht. Offen: Lizenz klären; `qwen2.5-coder:7b` laden und delegate/review damit prüfen; `budget.limit_5h`/`weekly_token_limit` setzen (ohne Limits bleibt die Ampel grün); Linux/macOS testen.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

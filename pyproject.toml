@@ -1,6 +1,6 @@
 [project]
 name = "heimdall"
-version = "0.1.0"
+version = "1.1.0"
 description = "Heimdall Modkit – lokal-first Orchestrierung (Python, DuckDB, Ollama)"
 readme = "README.md"
 authors = [
@@ -10,6 +10,12 @@ requires-python = ">=3.13"
 dependencies = [
     "duckdb>=2.0.1",
     "pydantic>=2.14.4",
+]
+
+[project.optional-dependencies]
+gui = [
+    "kivy>=2.3.0",
+    "kivymd>=2.0.0,<3",  # 1.2.0 baut unter uv ohne .kv-Dateien
 ]
 
 [project.scripts]
@@ -39,3 +45,14 @@ testpaths = ["tests"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["kivy.*", "kivymd.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["heimdall.gui.app"]  # Kivy liefert keine Typen
+disallow_subclassing_any = false
+disallow_untyped_calls = false
+disallow_untyped_decorators = false
+warn_unused_ignores = false

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from heimdall import contract, doctor
+from heimdall import contract, doctor, gui
 from heimdall.config import TOKEN_KINDS, HeimdallConfig, find_root, load_config
 from heimdall.db import connect, utc_now
 from heimdall.delegate import delegate
@@ -141,6 +141,7 @@ def _parser() -> argparse.ArgumentParser:
     rv.add_argument("--local", action="store_true", required=True, help="auf Ollama ausführen")
     rv.add_argument("--base", help="Git-Referenz für den Diff (Default aus Config)")
     sub.add_parser("mcp", help="MCP-Server über stdio (Claude Desktop)")
+    sub.add_parser("gui", help="KivyMD-Kommandozentrale (Extra: `uv sync --extra gui`)")
 
     hk = sub.add_parser("hook", help="Claude-Code-Hook-Adapter (JSON auf stdin)")
     hk.add_argument("hook_cmd", choices=["post-tool-use", "stop", "user-prompt-submit"])
@@ -387,6 +388,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_gate(args, cfg)
         if args.cmd == "trim":
             return _run_trim(args, cfg)
+        if args.cmd == "gui":
+            gui.launch(cfg.root)
+            return 0
         if args.cmd == "status":
             rep = status(cfg)
             _emit(args, rep, format_status(rep))

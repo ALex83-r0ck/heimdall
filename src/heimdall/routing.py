@@ -11,6 +11,7 @@ from heimdall.config import OllamaConfig
 from heimdall.initconfig import Fetch, list_models, with_tag
 from heimdall.models import BudgetLevel, ModelRole, RoleStatus, RoutingDecision, RoutingMode
 from heimdall.smart import circuit_open, http_post_lines, trip_circuit
+from heimdall.state import LEVEL_LABEL
 
 ROUTING_MODES: tuple[RoutingMode, ...] = get_args(RoutingMode)
 DEFAULT_MODE: RoutingMode = "hybrid_auto"
@@ -87,10 +88,12 @@ def decide(mode: RoutingMode, level: BudgetLevel, roles: list[RoleStatus]) -> Ro
     """Umgeschaltet wird nur auf ein Coder-Modell, das bereits lokal vorhanden ist."""
     coder = next(r for r in roles if r.role == "coder_model")
     if not wants_local(mode, level):
-        return RoutingDecision(mode=mode, target="cloud", reason=f"{mode}, Ampel {level}")
+        return RoutingDecision(
+            mode=mode, target="cloud", reason=f"{mode}, Ampel {LEVEL_LABEL[level]}"
+        )
     if coder.status == "READY":
         return RoutingDecision(
-            mode=mode, target="local", reason=f"{mode}, Ampel {level} → {coder.model}"
+            mode=mode, target="local", reason=f"{mode}, Ampel {LEVEL_LABEL[level]} → {coder.model}"
         )
     why = (
         "Ollama nicht erreichbar"
