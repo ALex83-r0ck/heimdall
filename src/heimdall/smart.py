@@ -64,6 +64,39 @@ def http_post_json(url: str, payload: dict[str, Any], timeout: float) -> dict[st
     return data
 
 
+def http_post_lines(
+    url: str, payload: dict[str, Any], timeout: float, on_line: Callable[[dict[str, Any]], None]
+) -> None:
+    """POST mit NDJSON-Antwort (z. B. /api/pull); ruft `on_line` je Zeile auf."""
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with _OPENER.open(req, timeout=timeout) as resp:
+        for line in resp:
+            if line.strip():
+                on_line(json.loads(line))
+
+
+def circuit_open(circuit: Path | None, cooldown_s: float) -> bool:
+    """Nach Verbindungsfehlern Ollama kurz überspringen (Windows braucht ~2 s pro Refuse)."""
+    if circuit is None or not circuit.exists():
+        return False
+    return time.time() - circuit.stat().st_mtime < cooldown_s
+
+
+def trip_circuit(circuit: Path | None) -> None:
+    if circuit is None:
+        return
+    try:
+        circuit.parent.mkdir(parents=True, exist_ok=True)
+        circuit.touch()
+    except OSError:
+        pass  # Schalter ist Optimierung; Fallback darf daran nie scheitern
+
+
 class OllamaSummarizer:
     def __init__(
         self,
@@ -75,27 +108,12 @@ class OllamaSummarizer:
         self._transport = transport
         self._circuit = circuit_file
 
-    def _circuit_open(self) -> bool:
-        """Nach Verbindungsfehlern Ollama kurz überspringen (Windows braucht ~2 s pro Refuse)."""
-        if self._circuit is None or not self._circuit.exists():
-            return False
-        return time.time() - self._circuit.stat().st_mtime < self._cfg.offline_cooldown_s
-
-    def _trip(self) -> None:
-        if self._circuit is None:
-            return
-        try:
-            self._circuit.parent.mkdir(parents=True, exist_ok=True)
-            self._circuit.touch()
-        except OSError:
-            pass  # Schalter ist Optimierung; Fallback darf daran nie scheitern
-
     def summarize(self, log: str) -> LogDigest:
         cfg = self._cfg
-        if self._circuit_open():
+        if circuit_open(self._circuit, cfg.offline_cooldown_s):
             raise OllamaUnavailable("circuit open (Ollama kürzlich nicht erreichbar)")
         payload = {
-            "model": cfg.model,
+            "model": cfg.fast,
             "system": SYSTEM_PROMPT,
             "prompt": log,
             "stream": False,
@@ -108,7 +126,7 @@ class OllamaSummarizer:
             response = self._transport(url, payload, cfg.timeout_s)
         except (OSError, http.client.HTTPException, ValueError) as exc:
             # Transportfehler (offline, Timeout, Modell fehlt): Schalter auslösen.
-            self._trip()
+            trip_circuit(self._circuit)
             raise OllamaUnavailable(f"{type(exc).__name__}: {str(exc)[:120]}") from exc
         try:
             return LogDigest.model_validate_json(str(response.get("response", "")))

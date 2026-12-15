@@ -23,6 +23,7 @@ from heimdall.models import (
     HandoffCheck,
     LoopEvent,
     LoopStatus,
+    RoutingDecision,
 )
 from heimdall.rollover import rollover_advice
 from heimdall.smart import Compressor
@@ -210,25 +211,44 @@ def stop(
     return HookOutput.with_json(systemMessage=f"Heimdall: {result.verdict.value} ({note})")
 
 
-def user_prompt_submit(context: ContextStatus | None, budget: BudgetStatus) -> HookOutput:
-    """Vor jedem Prompt: Rollover-Warnung (Kontext/Cache) und Budget-Ampel."""
+def _routing_advice(route: RoutingDecision) -> str:
+    if route.target == "local":
+        return (
+            f"Heimdall-Routing LOKAL ({route.reason}): Teilpakete per `heimdall delegate --task"
+            ' "…" --files …` und Diff-Reviews per `heimdall review --local` ausführen'
+            " statt über Cloud-Sub-Agents."
+        )
+    return f"Heimdall: lokale Delegation nicht möglich – {route.reason}."
+
+
+def user_prompt_submit(
+    context: ContextStatus | None, budget: BudgetStatus, route: RoutingDecision | None = None
+) -> HookOutput:
+    """Vor jedem Prompt: Rollover-Warnung (Kontext/Cache), Budget-Ampel und Routing."""
     user: list[str] = []
     claude: list[str] = []
     if context is not None and context.rollover:
         advice = rollover_advice(context)
         user.append(advice)
         claude.append(advice + " Weise den Nutzer kurz darauf hin.")
-    if budget.level != "green":
+    if budget.effective_status != "green":
         pct = (
             f"{budget.used_pct:.0%} von 5h" if budget.used_pct is not None else "Pace überschritten"
         )
+        if budget.weekly and budget.weekly.used_pct is not None:
+            week = f"{budget.weekly.used_pct:.0%} der Woche"
+            pct = week if budget.level == "green" else f"{pct}, {week}"
         agents = budget.max_parallel_agents
         line = (
-            f"Heimdall-Budget {LEVEL_LABEL[budget.level]} ({pct}): "
+            f"Heimdall-Budget {LEVEL_LABEL[budget.effective_status]} ({pct}): "
             f"max_parallel_agents={agents}" + (" – Sub-Agents pausieren." if agents == 0 else ".")
         )
         user.append(line)
         claude.append(line)
+    if route is not None:
+        advice = _routing_advice(route)
+        user.append(advice)
+        claude.append(advice)
     if not user:
         return ALLOW
     return HookOutput.with_json(

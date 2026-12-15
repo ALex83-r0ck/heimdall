@@ -7,3 +7,4 @@
 - **Ingress-Diät:** keine ungekürzten Logs oder ganzen Dateien in den Verlauf; bei Bedarf `heimdall trim`.
 - **Rollover:** Meldet Heimdall Rollover (großer Kontext, kalter Cache), `heimdall rollover` ausführen und in einer neuen Session mit `.heimdall/handoff.md` weitermachen.
 - **State:** Stand in `STATE.md` pflegen; den Block zwischen den `heimdall:begin/end`-Markern verwaltet Heimdall selbst.
+- **Hybrid-Routing:** Meldet Heimdall `Routing LOKAL`, klar umrissene Teilpakete über `heimdall delegate --task "…" --files …` und Diff-Reviews über `heimdall review --local` ausführen. Lokale Review-Funde vor einem Fix selbst prüfen.

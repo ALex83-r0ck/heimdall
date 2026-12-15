@@ -129,6 +129,10 @@ class LoopGuard:
         error = f": {signature[:160]}" if signature else ""
         return f"LoopGuard {streak}× ohne Fortschritt – {event.tool_name}{target}{error}"
 
+    def is_blocked(self, session: str) -> bool:
+        last = self._last(session)
+        return last is not None and max(last.det_streak, last.sem_streak) >= self._threshold
+
     def progress(self, session: str = "") -> None:
         """Markiert Fortschritt und setzt die Serien der Session zurück."""
         self._insert(LoopEvent(tool_name=PROGRESS, session=session), PROGRESS, None, 0, 0)

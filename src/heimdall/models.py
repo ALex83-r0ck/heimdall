@@ -3,9 +3,17 @@
 import re
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    computed_field,
+    model_validator,
+)
 
 _HEX = re.compile(r"0x[0-9a-fA-F]+")
 _NUM = re.compile(r"\d+")
@@ -72,6 +80,19 @@ class Blocker(_Model):
 BudgetLevel = Literal["green", "yellow", "red"]
 
 
+class WeeklyStatus(_Model):
+    tokens: int  # gewichtet, inkl. Kalibrierung
+    limit: int | None
+    used_pct: float | None
+    remaining: int | None
+    level: BudgetLevel
+    offset: int = 0  # aktive Vorbelegung (extern verbraucht)
+    resets_at: datetime  # naive UTC
+
+
+_SEVERITY: dict[BudgetLevel, int] = {"green": 0, "yellow": 1, "red": 2}
+
+
 class BudgetStatus(_Model):
     window_hours: int
     window_tokens: int  # gewichtet (Cache-Read/Write-Faktoren)
@@ -85,6 +106,45 @@ class BudgetStatus(_Model):
     slices: list[int] = []  # 5 Stundenscheiben, älteste zuerst
     hours_to_exhaustion: float | None = None
     max_parallel_agents: int = 3
+    offset: int = 0  # aktive 5h-Vorbelegung (extern verbraucht)
+    relief_at: datetime | None = None  # ab dann fällt Verbrauch aus dem 5h-Fenster (UTC)
+    weekly: WeeklyStatus | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def effective_status(self) -> BudgetLevel:
+        """Die strengere Ampel aus 5h- und Wochenfenster."""
+        if self.weekly and _SEVERITY[self.weekly.level] > _SEVERITY[self.level]:
+            return self.weekly.level
+        return self.level
+
+
+# --- Routing & Modellrollen (Phase 6) ----------------------------------------
+
+
+RoutingMode = Literal["hybrid_auto", "cloud_only", "local_only"]
+ModelRole = Literal["fast_model", "coder_model", "review_model"]
+
+
+class RoleStatus(_Model):
+    role: ModelRole
+    model: str
+    status: Literal["READY", "MISSING", "OFFLINE"]
+
+
+class ModelsReport(_Model):
+    roles: list[RoleStatus]
+    pulled: list[str] = []
+
+    @property
+    def ready(self) -> bool:
+        return all(r.status == "READY" for r in self.roles)
+
+
+class RoutingDecision(_Model):
+    mode: RoutingMode
+    target: Literal["cloud", "local", "unavailable"]
+    reason: str
 
 
 class StateSnapshot(_Model):
@@ -129,6 +189,54 @@ class GateResult(_Model):
         if self.verdict is GateVerdict.SKIP_REVIEW:
             return 2
         return 0
+
+
+class LastGate(_Model):
+    verdict: str
+    changed_lines: int | None
+    ts: datetime
+
+
+# --- Lokale Delegation & Review (Phase 6) --------------------------------------
+
+
+class DelegateResult(_Model):
+    status: Literal["done", "blocked"]
+    files: list[str]
+    attempts: int
+    model: str
+    loop: LoopStatus | None
+    text: str  # Sub-Agent-Vertrag (STATUS/FILES/DELTA/BLOCKER)
+
+
+class LocalReviewResult(_Model):
+    verdict: Literal["PASS", "ISSUES"]
+    findings: list[Annotated[str, _clip(300)]]
+    summary: Annotated[str, _clip(600)]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _consistent(cls, data: Any) -> Any:
+        """Widersprüche kleiner Modelle zählen im Zweifel als ISSUES."""
+        if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+            return data
+        findings = [f for f in data["findings"] if not isinstance(f, str) or f.strip()]
+        if data.get("verdict") == "ISSUES" and not findings:
+            findings = [data.get("summary") or "ISSUES ohne Begründung"]
+        verdict = "ISSUES" if findings else data.get("verdict")
+        return {**data, "findings": findings, "verdict": verdict}
+
+
+class StatusReport(_Model):
+    project: str
+    phase: str
+    plan: str
+    stack: list[str]
+    budget: BudgetStatus
+    routing: RoutingDecision
+    roles: list[RoleStatus]
+    blockers: list[Blocker]
+    last_gate: LastGate | None
 
 
 # --- Trimmer ---------------------------------------------------------------
@@ -179,6 +287,8 @@ class StatsSummary(_Model):
     loops_detected: int
     gates: dict[str, int]
     window_tokens: int
+    local_runs: dict[str, int] = {}
+    local_tokens: int = 0  # von lokalen Modellen statt der Cloud verarbeitet
 
 
 # --- Context, Rollover & Sub-Agent-Vertrag (Phase 4) ------------------------

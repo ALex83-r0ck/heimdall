@@ -159,7 +159,7 @@ def test_usage_growth_books_only_delta(
     assert ledger.status().window_tokens == 12
 
 
-def test_booked_messages_older_than_24h_are_cleaned(
+def test_booked_messages_older_than_8_days_are_cleaned(
     con: duckdb.DuckDBPyConnection, clock: FakeClock, tmp_path: Path
 ) -> None:
     from datetime import timedelta
@@ -168,9 +168,9 @@ def test_booked_messages_older_than_24h_are_cleaned(
     path = tmp_path / "t.jsonl"
     _write(path, [_assistant("old", "2026-12-14T11:00:00Z", {"input_tokens": 1})])
     ingest(con, ledger, "s", path, clock)
-    clock.now += timedelta(hours=23)
+    clock.now += timedelta(days=7, hours=12)
     ingest(con, ledger, "s", path, clock)
     assert "old" in _booked(con)
-    clock.now += timedelta(hours=2)
+    clock.now += timedelta(hours=13)
     ingest(con, ledger, "s", path, clock)
     assert _booked(con) == {}

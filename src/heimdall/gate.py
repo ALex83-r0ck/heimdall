@@ -1,6 +1,10 @@
 """Phase-Gate: Build-Gate (ruff, pytest) und Event-Gate (Diff-Schwelle)."""
 
+import contextlib
+import os
+import signal
 import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -16,13 +20,48 @@ class GateError(RuntimeError):
     pass
 
 
-def run_command(cmd: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def _kill_tree(proc: subprocess.Popen[str]) -> None:
+    """Beendet den eigenen Kindprozess samt Enkeln (`uv run` startet pytest als Enkel)."""
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
+        )
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    proc.kill()
+
+
+def run_command(
+    cmd: Sequence[str], cwd: Path, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
-            list(cmd), cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        proc = subprocess.Popen(
+            list(cmd),
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,  # nie das stdin von Hook/MCP-Server erben
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=timeout is not None,
         )
     except FileNotFoundError as exc:
         return subprocess.CompletedProcess(list(cmd), 127, "", f"command not found: {exc}")
+    with proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            proc.communicate()
+            return subprocess.CompletedProcess(
+                list(cmd), 124, "", f"Error: Zeitlimit von {timeout:.0f} s überschritten"
+            )
+        except BaseException:
+            _kill_tree(proc)
+            raise
+    return subprocess.CompletedProcess(list(cmd), proc.returncode, out, err)
 
 
 def build_gate(
@@ -77,13 +116,17 @@ def changed_lines(base: str, root: Path, runner: Runner = run_command) -> int:
     return total + _untracked_lines(root, runner)
 
 
-def _untracked_lines(root: Path, runner: Runner) -> int:
-    """Neue, ungetrackte Dateien erscheinen nicht in `git diff`, zählen aber zur Phase."""
+def untracked_files(root: Path, runner: Runner = run_command) -> list[str]:
     proc = runner(["git", "ls-files", "--others", "--exclude-standard", "-z"], root)
     if proc.returncode != 0:
         raise GateError(f"git ls-files fehlgeschlagen: {proc.stderr.strip()[:300]}")
+    return [name for name in proc.stdout.split("\0") if name]
+
+
+def _untracked_lines(root: Path, runner: Runner) -> int:
+    """Neue, ungetrackte Dateien erscheinen nicht in `git diff`, zählen aber zur Phase."""
     total = 0
-    for name in filter(None, proc.stdout.split("\0")):
+    for name in untracked_files(root, runner):
         try:
             data = (root / name).read_bytes()
         except OSError:
@@ -129,3 +172,13 @@ def phase_gate(
         changed_lines=event.changed_lines,
         threshold=event.threshold,
     )
+
+
+def gate_text(r: GateResult) -> str:
+    lines = [r.verdict.value]
+    if r.changed_lines is not None:
+        lines[0] += f" changed_lines={r.changed_lines} threshold={r.threshold}"
+    for c in r.checks:
+        if not c.ok:
+            lines += [f"[{c.name}] exit={c.exit_code}", c.excerpt]
+    return "\n".join(lines)

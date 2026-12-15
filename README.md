@@ -62,7 +62,14 @@ uv run heimdall loop record --tool Bash --error "KeyError: x"   # OK | BLOCKED (
 uv run heimdall state show         # Phase, Blocker, Schritte, Token-Budget
 uv run heimdall trim --smart log.txt  # lange Fehler-Logs lokal per Ollama verdichten (Fallback: trim)
 uv run heimdall stats              # eingesparte Tokens, Loops, Fallback-Quote, Gates
-uv run heimdall budget [--json]    # 5h-Restkontingent, Burn-Rate, max_parallel_agents (3/1/0)
+uv run heimdall budget [--json]    # 5h- und Wochenkontingent, Burn-Rate, max_parallel_agents (3/1/0)
+uv run heimdall budget set --5h-used 45% --weekly-used 1.2M   # externe Sessions einrechnen
+uv run heimdall status             # Phase, Ampeln, Routing, Ollama-Rollen, Blocker
+uv run heimdall mode local_only    # hybrid_auto (Default) | cloud_only | local_only
+uv run heimdall models [--pull-missing]  # Ollama-Rollen prüfen, fehlende Modelle laden
+uv run heimdall delegate --task "…" --files src/a.py   # Teilpaket lokal umsetzen, inkl. Build-Gate
+uv run heimdall review --local     # Diff lokal gegen PLAN.md prüfen: PASS (0) | ISSUES (2)
+uv run heimdall install --desktop  # MCP-Server in Claude Desktop registrieren
 uv run heimdall rollover           # .heimdall/handoff.md (≤2500 Zeichen) für neue Session
 uv run heimdall check-handoff out.txt  # Sub-Agent-Vertrag prüfen, auf ≤1200 Zeichen kürzen
 ```
@@ -73,7 +80,7 @@ Konfiguration über `[tool.heimdall]` in `pyproject.toml` (z. B. `budget.limit_5
 
 ```toml
 [ollama]
-model = "qwen2.5:3b"     # Default: qwen2.5-coder:3b
+fast_model = "qwen2.5:3b"  # Default: qwen2.5-coder:3b (älterer Name: model)
 timeout_s = 4.0          # nur localhost-Endpoints erlaubt
 
 [budget]
@@ -89,6 +96,56 @@ context_hard_tokens = 120000
 
 In `pyproject.toml` entsprechend unter `[tool.heimdall.budget]` / `[tool.heimdall.cache]`.
 
+## Hybrid-Routing (Cloud/Lokal)
+
+Heimdall misst zwei Fenster: rollierende 5 Stunden und die Woche ab dem konfigurierten Reset.
+Die strengere Ampel zählt (`effective_status`: gelb ab 75 %, rot ab 90 %).
+
+| Modus | Verhalten |
+|---|---|
+| `hybrid_auto` | Grün: Cloud. Gelb/Rot: Claude wird per Hook auf `delegate` und `review --local` gelenkt |
+| `cloud_only` | Keine lokale Delegation |
+| `local_only` | Immer lokal |
+
+Umgeschaltet wird nur auf Modelle, die schon lokal vorhanden sind. Heruntergeladen wird
+ausschließlich mit `heimdall models --pull-missing`.
+
+```toml
+[budget]
+weekly_token_limit = 20000000
+weekly_reset_weekday = 0               # 0 = Montag … 6 = Sonntag, Ortszeit
+weekly_reset_hour = 9
+
+[ollama]
+fast_model = "qwen2.5:3b"              # Log-Verdichtung
+coder_model = "qwen2.5-coder:7b"       # delegate (~4,7 GB)
+review_model = "qwen2.5-coder:7b"      # review --local
+num_ctx = 8192                         # größer = mehr Dateien je Paket, mehr RAM/VRAM
+```
+
+**`delegate`** ändert nur die mit `--files` genannten Dateien. Bleibt das Build-Gate nach allen
+Versuchen rot, stellt Heimdall den Ausgangsstand wieder her. Das Gate führt den erzeugten Code
+aus (z. B. über Tests), also nur in Projekten verwenden, in denen das in Ordnung ist.
+
+**`review --local`** ist ein Vorfilter, kein Ersatz für ein Review: Kleine Modelle melden
+Fehlalarme und übersehen Fehler. Nicht prüfbare Diff-Teile gelten als Fund, nie als `PASS`.
+
+**`budget set`** setzt den *Gesamt*verbrauch des Fensters auf den angegebenen Wert. Neue
+Nutzung zählt danach obendrauf; die Vorbelegung verfällt mit ihrem Fenster.
+
+## Claude Desktop (MCP)
+
+```bash
+heimdall install --desktop   # im Projektordner; danach Claude Desktop neu starten
+```
+
+Der Eintrag nutzt dieses Projekt als Standard. Die Tools nehmen optional `project` (absoluter
+Pfad) entgegen, akzeptieren aber nur Projekte, in denen `heimdall install` gelaufen ist.
+
+Tools: `heimdall_status`, `heimdall_brainstorm_lock`, `heimdall_gate`, `heimdall_delegate`,
+`heimdall_review_local`, `heimdall_loop_record`, `heimdall_trim`, `heimdall_budget`,
+`heimdall_rollover`, `heimdall_check_handoff`.
+
 ## Qualitäts-Gate
 
 ```bash
@@ -101,5 +158,6 @@ uv run pytest
 ## Arbeitsweise
 
 - Agenten-/Orchestrator-Regeln: [`CLAUDE.md`](CLAUDE.md)
-- Aktueller Arbeitsstand & Phasenplan: [`STATE.md`](STATE.md)
+- Gelockter Plan mit Akzeptanzkriterien: [`PLAN.md`](PLAN.md)
+- Aktueller Arbeitsstand: [`STATE.md`](STATE.md)
 - Commits: Conventional Commits (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`, `test:`)

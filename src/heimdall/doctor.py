@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from heimdall.config import HeimdallConfig, load_config
 from heimdall.db import SCHEMA
-from heimdall.initconfig import Fetch, check_model
+from heimdall.initconfig import Fetch, check_model, with_tag
 from heimdall.installer import MARK, heimdall_hooks
 from heimdall.state import BEGIN, END
 
@@ -75,7 +75,15 @@ def check_ollama(cfg: HeimdallConfig, fetch: Fetch | None = None) -> Finding:
             "`ollama serve` starten oder `ollama.enabled = false` setzen",
         )
     if check.status == "ok":
-        return _ok("ollama", f"erreichbar, Modell {check.configured} vorhanden")
+        message = f"erreichbar, Modell {check.configured} vorhanden"
+        wanted = dict.fromkeys((cfg.ollama.coder_model, cfg.ollama.review_model))
+        missing = [m for m in wanted if with_tag(m) not in check.available]
+        if missing:  # nur für delegate/review nötig, daher kein WARN
+            message += (
+                f"; lokale Delegation inaktiv, {', '.join(missing)} fehlt"
+                " (`heimdall models --pull-missing`)"
+            )
+        return _ok("ollama", message)
     if check.detected:
         fix = f"`heimdall init-config --auto-model` (erkannt: {check.detected})"
         fix += f" oder `ollama pull {check.configured}`"

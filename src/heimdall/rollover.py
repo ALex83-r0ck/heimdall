@@ -8,7 +8,7 @@ import duckdb
 
 from heimdall.config import CacheConfig
 from heimdall.gate import Runner, run_command
-from heimdall.models import ContextStatus, SessionContext
+from heimdall.models import ContextStatus, LastGate, SessionContext
 from heimdall.state import BEGIN, END, StateStore, budget_lines
 
 HANDOFF_NAME = "handoff.md"
@@ -70,6 +70,19 @@ def section(state_text: str, heading: str) -> list[str]:
     return [line.strip() for line in body.splitlines() if line.strip()]
 
 
+def current_phase(state_path: Path, recorded: str | None) -> str:
+    """Phase aus dem manuellen Teil von STATE.md, sonst die per `state phase` gesetzte."""
+    text = state_path.read_text(encoding="utf-8") if state_path.exists() else ""
+    return " ".join(section(_manual_part(text), "Aktuelle Phase")) or recorded or ""
+
+
+def last_gate(con: duckdb.DuckDBPyConnection) -> LastGate | None:
+    row = con.execute(
+        "SELECT verdict, changed_lines, ts FROM gate_events ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return LastGate(verdict=row[0], changed_lines=row[1], ts=row[2]) if row else None
+
+
 def changed_files(root: Path, runner: Runner = run_command) -> list[str]:
     """`git status --porcelain` funktioniert auch ohne ersten Commit."""
     proc = runner(["git", "status", "--porcelain", "--untracked-files=all"], root)
@@ -116,7 +129,7 @@ def build_handoff(
             f"## Letztes Gate\n{last_gate or '–'}",
             "",
             "## Budget",
-            *budget[:2],
+            *budget[:3],
             "",
             f"## Nächster Schritt\n{next_step[:400] or '–'}",
         ]
@@ -144,12 +157,14 @@ def write_handoff(
     text = state_path.read_text(encoding="utf-8") if state_path.exists() else ""
     manual = _manual_part(text)
     snap = state.snapshot(step_limit=8)
-    last = con.execute(
-        "SELECT verdict, changed_lines, ts FROM gate_events ORDER BY id DESC LIMIT 1"
-    ).fetchone()
-    gate = f"{last[0]} (changed_lines={last[1]}, {last[2]:%Y-%m-%d %H:%M} UTC)" if last else None
+    last = last_gate(con)
+    gate = (
+        f"{last.verdict} (changed_lines={last.changed_lines}, {last.ts:%Y-%m-%d %H:%M} UTC)"
+        if last
+        else None
+    )
     handoff = build_handoff(
-        goal=goal or " ".join(section(manual, "Aktuelle Phase")) or (snap.phase or ""),
+        goal=goal or current_phase(state_path, snap.phase),
         done=section(manual, "Abgeschlossen")[-5:] + [s.text for s in snap.steps],
         files=changed_files(root, runner),
         blockers=[f"#{b.id} {b.text}" for b in snap.blockers],

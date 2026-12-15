@@ -5,6 +5,7 @@ Exit-Codes: 0 = ok/weiter, 1 = Fehler/Build rot, 2 = SKIP_REVIEW bzw. LoopGuard 
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,15 +15,51 @@ from pydantic import BaseModel
 from heimdall import contract, doctor
 from heimdall.config import TOKEN_KINDS, HeimdallConfig, find_root, load_config
 from heimdall.db import connect, utc_now
-from heimdall.gate import GateError, build_gate, changed_lines, event_gate, phase_gate
+from heimdall.delegate import delegate
+from heimdall.desktop import install_desktop
+from heimdall.gate import (
+    GateError,
+    build_gate,
+    changed_lines,
+    event_gate,
+    gate_text,
+    phase_gate,
+)
 from heimdall.hooks import ALLOW, HookInput, HookOutput, post_tool_use, stop, user_prompt_submit
 from heimdall.initconfig import init_config
 from heimdall.installer import install
 from heimdall.loopguard import LoopGuard
-from heimdall.models import GateResult, LoopEvent, LoopStatus
+from heimdall.mcp import McpServer
+from heimdall.models import (
+    BudgetStatus,
+    ContextStatus,
+    GateResult,
+    LoopEvent,
+    LoopStatus,
+    ModelsReport,
+    RoutingDecision,
+)
+from heimdall.review import format_review, review_local
 from heimdall.rollover import HANDOFF_NAME, evaluate, rollover_advice, write_handoff
+from heimdall.routing import (
+    ROUTING_MODES,
+    decide,
+    get_mode,
+    installed_models,
+    pull_missing,
+    role_status,
+    set_mode,
+    wants_local,
+)
+from heimdall.service import format_status, open_session, status
 from heimdall.smart import Compressor
-from heimdall.state import BudgetLedger, StateStore, budget_lines, estimate_tokens
+from heimdall.state import (
+    BudgetLedger,
+    StateStore,
+    budget_lines,
+    estimate_tokens,
+    parse_amount,
+)
 from heimdall.telemetry import Telemetry, format_stats
 from heimdall.transcript import ingest, latest_context
 
@@ -40,6 +77,8 @@ def _parser() -> argparse.ArgumentParser:
         g = sub.add_parser(name, help=help_)
         g.add_argument("--base", help="Git-Referenz für den Diff (Default aus Config)")
         g.add_argument("--min-lines", type=int, help="Mindestanzahl geänderter Zeilen")
+        if name == "gate":
+            g.add_argument("--build-only", action="store_true", help="wie build-gate")
     sub.add_parser("build-gate", help="Nur ruff + pytest (fail-fast)")
 
     t = sub.add_parser("trim", help="Log kürzen (Datei oder stdin)")
@@ -70,7 +109,8 @@ def _parser() -> argparse.ArgumentParser:
     st.add_parser("resolve").add_argument("id", type=int)
 
     bu = sub.add_parser(
-        "budget", help="5h-Budget: Ampel, Burn-Rate, max_parallel_agents (aktualisiert STATE.md)"
+        "budget",
+        help="Budget (5h + Woche): Ampel, Burn-Rate, max_parallel_agents (aktualisiert STATE.md)",
     ).add_subparsers(dest="budget_cmd")
     add = bu.add_parser("add")
     add.add_argument("tokens", type=int)
@@ -81,6 +121,26 @@ def _parser() -> argparse.ArgumentParser:
     est.add_argument("file", nargs="?", type=Path)
     est.add_argument("--source", default="estimate")
     bu.add_parser("status")
+    bs = bu.add_parser("set", help="Verbrauch kalibrieren (externe Claude-Sessions einrechnen)")
+    amount = "Gesamtverbrauch jetzt: 120000, 120k, 1.2M oder 45%%"
+    bs.add_argument("--5h-used", dest="used_5h", metavar="MENGE", help=amount)
+    bs.add_argument("--weekly-used", dest="used_weekly", metavar="MENGE", help=amount)
+    bs.add_argument("--clear", action="store_true", help="Kalibrierung entfernen")
+
+    sub.add_parser("status", help="Gesamtstatus: Phase, Ampeln, Routing, Ollama, Blocker")
+    mo = sub.add_parser("mode", help="Routing-Modus anzeigen oder setzen")
+    mo.add_argument("mode", nargs="?", choices=ROUTING_MODES)
+    ml = sub.add_parser("models", help="Ollama-Modellrollen prüfen (fast/coder/review)")
+    ml.add_argument("--pull-missing", action="store_true", help="fehlende Modelle herunterladen")
+
+    de = sub.add_parser("delegate", help="Teilpaket lokal per Ollama umsetzen, inkl. Build-Gate")
+    de.add_argument("--task", required=True, help="Aufgabe")
+    de.add_argument("--files", nargs="+", required=True, help="Dateien, die geändert werden dürfen")
+    de.add_argument("--max-retries", type=int, default=2)
+    rv = sub.add_parser("review", help="Diff-Review gegen PLAN.md → PASS (0) | ISSUES (2)")
+    rv.add_argument("--local", action="store_true", required=True, help="auf Ollama ausführen")
+    rv.add_argument("--base", help="Git-Referenz für den Diff (Default aus Config)")
+    sub.add_parser("mcp", help="MCP-Server über stdio (Claude Desktop)")
 
     hk = sub.add_parser("hook", help="Claude-Code-Hook-Adapter (JSON auf stdin)")
     hk.add_argument("hook_cmd", choices=["post-tool-use", "stop", "user-prompt-submit"])
@@ -119,6 +179,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="keine Hooks eintragen (bei Nutzung des Claude-Code-Plugins)",
     )
+    ins.add_argument(
+        "--desktop",
+        action="store_true",
+        help="stattdessen den MCP-Server in Claude Desktop registrieren",
+    )
     return p
 
 
@@ -126,22 +191,8 @@ def _emit(args: argparse.Namespace, model: BaseModel, text: str) -> None:
     print(model.model_dump_json(indent=2) if args.json else text)
 
 
-def _gate_text(r: GateResult) -> str:
-    lines = [r.verdict.value]
-    if r.changed_lines is not None:
-        lines[0] += f" changed_lines={r.changed_lines} threshold={r.threshold}"
-    for c in r.checks:
-        if not c.ok:
-            lines += [f"[{c.name}] exit={c.exit_code}", c.excerpt]
-    return "\n".join(lines)
-
-
 def _read(file: Path | None) -> str:
     return file.read_text(encoding="utf-8", errors="replace") if file else sys.stdin.read()
-
-
-def _circuit(cfg: HeimdallConfig) -> Path:
-    return cfg.db_file.parent / "ollama.offline"
 
 
 def _record(
@@ -170,14 +221,14 @@ def _run_gate(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     if getattr(args, "min_lines", None) is not None:
         gcfg = gcfg.model_copy(update={"min_changed_lines": args.min_lines})
     base = getattr(args, "base", None)
-    compress = Compressor.from_config(cfg.trim, cfg.ollama, _circuit(cfg))
-    if args.cmd == "build-gate":
+    compress = Compressor.from_config(cfg.trim, cfg.ollama, cfg.circuit_file)
+    if args.cmd == "build-gate" or getattr(args, "build_only", False):
         result = build_gate(gcfg, cfg.trim, cfg.root, compress=compress)
     elif args.cmd == "event-gate":
         result = event_gate(gcfg, cfg.root, base=base)
     else:
         result = phase_gate(gcfg, cfg.trim, cfg.root, base=base, compress=compress)
-    _emit(args, result, _gate_text(result))
+    _emit(args, result, gate_text(result))
     _record(cfg, compress, args.cmd, result)
     return result.exit_code
 
@@ -187,7 +238,7 @@ def _run_trim(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
     if args.max_lines is not None:
         tcfg = tcfg.model_validate({**tcfg.model_dump(), "max_lines": args.max_lines})
     compress = (
-        Compressor.from_config(tcfg, cfg.ollama, _circuit(cfg))
+        Compressor.from_config(tcfg, cfg.ollama, cfg.circuit_file)
         if args.smart
         else Compressor.deterministic(tcfg)
     )
@@ -199,7 +250,8 @@ def _run_trim(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
 
 def _hook_output(inp: HookInput, args: argparse.Namespace) -> HookOutput:
     cfg = load_config(find_root(args.root or Path(inp.cwd or Path.cwd())))
-    compress = Compressor.from_config(cfg.trim, cfg.ollama, _circuit(cfg))
+    compress = Compressor.from_config(cfg.trim, cfg.ollama, cfg.circuit_file)
+    prompt: tuple[ContextStatus | None, BudgetStatus] | None = None
     result: GateResult | None = None
     n = 0
     if args.hook_cmd == "stop":
@@ -223,14 +275,21 @@ def _hook_output(inp: HookInput, args: argparse.Namespace) -> HookOutput:
             out = stop(inp, guard, lambda: n, lambda: gate)
             telemetry.record_gate(gate, "hook:stop")
         elif args.hook_cmd == "user-prompt-submit":
-            status = evaluate(context, utc_now(), cfg.cache) if context else None
-            return user_prompt_submit(status, ledger.status())
+            cstat = evaluate(context, utc_now(), cfg.cache) if context else None
+            prompt, mode = (cstat, ledger.status()), get_mode(con)
         else:
             out = post_tool_use(inp, guard, compress, cfg.budget)
-        telemetry.record_trims(compress.results, f"hook:{args.hook_cmd}")
-        return out
+        if prompt is None:
+            telemetry.record_trims(compress.results, f"hook:{args.hook_cmd}")
+            return out
     finally:
         con.close()
+    route: RoutingDecision | None = None
+    level = prompt[1].effective_status
+    if wants_local(mode, level):  # Ollama nur fragen, wenn lokal geroutet werden soll
+        installed = installed_models(cfg.ollama, circuit=cfg.circuit_file)
+        route = decide(mode, level, role_status(cfg.ollama, installed))
+    return user_prompt_submit(*prompt, route)
 
 
 def _run_hook(args: argparse.Namespace) -> int:
@@ -246,6 +305,53 @@ def _run_hook(args: argparse.Namespace) -> int:
     return out.exit_code
 
 
+def _run_mcp(args: argparse.Namespace) -> int:
+    root = find_root(args.root or Path.cwd())
+    # Das Protokoll bekommt eine eigene Kopie von stdout; verirrte Ausgaben gehen nach stderr.
+    with os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", newline="\n") as out:
+        sys.stdout = sys.stderr
+        try:
+            McpServer(root).serve(sys.stdin, out)
+        finally:
+            sys.stdout = sys.__stdout__
+    return 0
+
+
+def _run_models(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
+    roles = role_status(cfg.ollama, installed_models(cfg.ollama))
+    pulled: list[str] = []
+    if args.pull_missing and any(r.status == "MISSING" for r in roles):
+        pulled = pull_missing(cfg.ollama, roles, lambda line: print(line, file=sys.stderr))
+        roles = role_status(cfg.ollama, installed_models(cfg.ollama))
+    report = ModelsReport(roles=roles, pulled=pulled)
+    lines = [f"{r.status:<8} {r.role:<13} {r.model}" for r in roles]
+    if any(r.status == "MISSING" for r in roles):
+        lines.append("→ `heimdall models --pull-missing`")
+    _emit(args, report, "\n".join(lines))
+    return 0 if report.ready else 1
+
+
+def _run_mode(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
+    with open_session(cfg) as s:
+        mode = set_mode(s.con, args.mode) if args.mode else get_mode(s.con)
+    print(json.dumps({"routing_mode": mode}) if args.json else f"routing_mode={mode}")
+    return 0
+
+
+def _budget_set(args: argparse.Namespace, ledger: BudgetLedger) -> None:
+    if not (args.used_5h or args.used_weekly or args.clear):
+        raise ValueError("budget set: --5h-used, --weekly-used oder --clear angeben")
+    # Erst alles prüfen, dann schreiben.
+    used_5h = parse_amount(args.used_5h, ledger.limit("5h")) if args.used_5h else None
+    weekly = parse_amount(args.used_weekly, ledger.limit("weekly")) if args.used_weekly else None
+    if args.clear:
+        ledger.clear_calibration()
+    if used_5h is not None:
+        ledger.calibrate("5h", used_5h)
+    if weekly is not None:
+        ledger.calibrate("weekly", weekly)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -253,6 +359,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "hook":
         return _run_hook(args)
+    if args.cmd == "mcp":
+        return _run_mcp(args)
     if args.cmd == "doctor":  # vor load_config: ungültige Config ist ein Befund, kein Abbruch
         report = doctor.run(find_root(args.root or Path.cwd()))
         _emit(args, report, doctor.format_report(report))
@@ -279,10 +387,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_gate(args, cfg)
         if args.cmd == "trim":
             return _run_trim(args, cfg)
+        if args.cmd == "status":
+            rep = status(cfg)
+            _emit(args, rep, format_status(rep))
+            return 0
+        if args.cmd == "mode":
+            return _run_mode(args, cfg)
+        if args.cmd == "models":
+            return _run_models(args, cfg)
+        if args.cmd == "delegate":
+            dres = delegate(cfg, args.task, args.files, max_retries=args.max_retries)
+            _emit(args, dres, dres.text)
+            return 0 if dres.status == "done" else 2
+        if args.cmd == "review":
+            rres = review_local(cfg, base=args.base)
+            _emit(args, rres, format_review(rres))
+            return 0 if rres.verdict == "PASS" else 2
         if args.cmd == "check-handoff":
             res = contract.check(_read(args.file), cfg.budget)
             _emit(args, res, res.text)
             return 0 if res.valid else 2
+        if args.cmd == "install" and args.desktop:
+            desk = install_desktop(cfg)
+            text = f"OK {desk.config_path} changed={desk.changed}"
+            if desk.backup:
+                text += f"\nBackup: {desk.backup}"
+            if desk.changed:
+                text += "\n→ Claude Desktop vollständig beenden und neu starten"
+            _emit(args, desk, text)
+            return 0
         if args.cmd == "install":
             inst = install(cfg, args.scope, args.command, args.with_claude_md, not args.no_hooks)
             _emit(
@@ -379,9 +512,11 @@ def _run_stateful(args: argparse.Namespace, cfg: HeimdallConfig) -> int:
             ledger.add(args.tokens, args.source, estimated=args.estimated, kind=args.kind)
         elif args.budget_cmd == "estimate":
             ledger.add(estimate_tokens(_read(args.file)), args.source, estimated=True)
+        elif args.budget_cmd == "set":
+            _budget_set(args, ledger)
         s = ledger.status()
         state.render()  # Budget-Block in STATE.md aktualisieren
-        _emit(args, s, "\n".join(["Heimdall-Budget (5h)", *budget_lines(s)]))
+        _emit(args, s, "\n".join(["Heimdall-Budget (5h + Woche)", *budget_lines(s)]))
         return 0
     finally:
         con.close()

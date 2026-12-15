@@ -5,7 +5,7 @@ gebucht. Ein Byte-Cursor pro Datei liest nur neue, vollständige Zeilen; die Tab
 `booked_messages` garantiert, dass jede message.id (auch aus verschachtelten Sidechains
 und Sub-Agent-Dateien unter `<session>/subagents/`) genau einmal gebucht wird. Wächst
 die Usage einer bereits gebuchten Nachricht nachträglich, wird nur das Delta gebucht.
-Einträge älter als 24 h werden bereinigt.
+Einträge älter als 8 Tage werden bereinigt (länger als das Wochenfenster).
 """
 
 import json
@@ -26,7 +26,7 @@ USAGE_KINDS = {
     "cache_creation_input_tokens": "cache_write",
 }
 KINDS = tuple(USAGE_KINDS.values())
-DEDUP_RETENTION = timedelta(hours=24)
+DEDUP_RETENTION = timedelta(days=8)
 
 
 def _ts(value: Any) -> datetime | None:

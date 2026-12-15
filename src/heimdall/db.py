@@ -73,6 +73,29 @@ CREATE TABLE IF NOT EXISTS token_usage (
     estimated BOOLEAN NOT NULL
 );
 ALTER TABLE token_usage ADD COLUMN IF NOT EXISTS kind VARCHAR DEFAULT 'input';
+CREATE TABLE IF NOT EXISTS budget_calibration (
+    window_name VARCHAR PRIMARY KEY,
+    used BIGINT NOT NULL,
+    offset_tokens BIGINT NOT NULL,
+    last_id BIGINT NOT NULL,
+    ts TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key VARCHAR PRIMARY KEY,
+    value VARCHAR NOT NULL
+);
+CREATE SEQUENCE IF NOT EXISTS local_seq;
+CREATE TABLE IF NOT EXISTS local_runs (
+    id BIGINT PRIMARY KEY DEFAULT nextval('local_seq'),
+    ts TIMESTAMP NOT NULL,
+    kind VARCHAR NOT NULL,
+    model VARCHAR NOT NULL,
+    status VARCHAR NOT NULL,
+    attempts INTEGER NOT NULL,
+    input_tokens BIGINT NOT NULL,
+    output_tokens BIGINT NOT NULL,
+    latency_ms BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS phase (
     id INTEGER PRIMARY KEY,
     name VARCHAR NOT NULL,

@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 5 abgeschlossen – nächste Phase noch nicht festgelegt
+Phase 7 – KivyMD Desktop-GUI, End-to-End-Harness-Test & Release v1.1.0
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -10,6 +10,7 @@ Phase 5 abgeschlossen – nächste Phase noch nicht festgelegt
 - Phase 3 – Lokale Ollama-Vorauswertung, semantische Signaturen, Telemetrie + `heimdall stats` (Review bestanden)
 - Phase 4 – Dual-Signatur-LoopGuard, BudgetGovernor (5h-Pacing), Context-/Cache-Watcher + `heimdall rollover`, `heimdall check-handoff` (Review bestanden)
 - Phase 5 – Exakte Transcript-Dedup, `heimdall doctor`, Claude-Code-Plugin + CLAUDE.md-Template, `init-config`, README-Quickstart (Review bestanden, 3 Befunde behoben)
+- Phase 6 – Wochenbudget + Kalibrierung, Routing-Modi, Modellrollen, `delegate`, `review --local`, MCP-Server, `install --desktop` (Review bestanden, 2 Befunde behoben)
 
 ## Phasenplan
 | Phase | Inhalt | Status |
@@ -20,6 +21,8 @@ Phase 5 abgeschlossen – nächste Phase noch nicht festgelegt
 | 3 | Ollama-Vorauswertung, semantische Signatur, Telemetrie/stats | ✅ |
 | 4 | Dual-LoopGuard, Budget-Pacing, Rollover, Sub-Agent-Vertrag | ✅ |
 | 5 | Exakte Dedup, doctor, Plugin/CLAUDE.md-Template, init-config | ✅ |
+| 6 | Wochenbudget, Routing, delegate/review --local, Desktop-MCP (Details: PLAN.md) | ✅ |
+| 7 | KivyMD-GUI, E2E-Harness, Release v1.1.0 (Details: PLAN.md) | 🔄 |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -67,8 +70,18 @@ Phase 5 abgeschlossen – nächste Phase noch nicht festgelegt
 - Bekannt/akzeptiert: Dedup-Einträge >24 h gelöscht → bei neu geschriebenem Transkript könnten alte Nachrichten erneut gebucht werden (außerhalb des 5h-Fensters irrelevant)
 - Sub-Agent-Dateien `<session>/subagents/*.jsonl` werden mit eingelesen (eigener Cursor `<session>#<stem>`, immer Sidechain → nur Budget)
 
+- Phase 6 – Kalibrierung (`budget set`) setzt den Gesamtverbrauch, nicht einen Aufschlag; `last_id` verhindert Doppelzählung nachgebuchter Nachrichten; verfällt mit ihrem Fenster
+- Wochenfenster ist fix ab Reset (Ortszeit, DST-fest), 5h-Fenster bleibt rollierend; Dedup-Aufbewahrung daher 24 h → 8 Tage
+- `effective_status` ist ein berechnetes Feld (strengere Ampel); Routing: hybrid_auto lenkt bei gelb/rot per UserPromptSubmit-Hook auf lokal, sofern `coder_model` vorhanden ist
+- `cloud_only` sperrt delegate/review --local; Ollama-Cloud-Modelle (`…-cloud`) werden in der Config abgelehnt (Tier-0)
+- delegate: Suchen/Ersetzen-Edits, nur Dateien aus `--files`, `.git/.heimdall/.claude/PLAN.md/STATE.md/CLAUDE.md` geschützt; scheitert alles → Rollback; LoopGuard-Serie je (Aufgabe, Dateien)
+- review --local: Diff in Blöcken statt gekürzt; ungeprüfte Teile = ISSUES, nie stilles PASS
+- `run_command` erbt kein stdin mehr (MCP-Protokoll) und beendet bei Timeout den ganzen Prozessbaum
+- MCP-Server akzeptiert nur Projekte mit `.heimdall/` (Gate führt Befehle aus der Projekt-Config aus); Desktop-Eintrag nutzt absoluten Interpreter-Pfad statt `uv`
+- Live getestet mit qwen2.5:3b: delegate ok; review liefert Fehlalarme → nur Vorfilter. `qwen2.5-coder:7b` lokal nicht vorhanden und ungetestet
+
 ## Nächster Schritt
-Phase 5 fertig. Offen: Push nach origin (main ist mehrere Commits voraus, Plugin-Installation per `/plugin marketplace add` braucht das gepushte Repo); Lizenz klären (plugin.json ohne `license`); nächste Phase mit Nutzer festlegen.
+Phase 7 gemäß PLAN.md: GUI-Extra + State-Adapter, 4-Panel-Dashboard, E2E-Harness, Release v1.1.0.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

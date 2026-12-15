@@ -33,12 +33,24 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 class OllamaConfig(_Config):
     enabled: bool = True
     endpoint: str = "http://127.0.0.1:11434"
-    model: str = "qwen2.5-coder:3b"
+    model: str = "qwen2.5-coder:3b"  # älterer Name für fast_model
+    fast_model: str | None = Field(default=None, min_length=1)
+    coder_model: str = Field(default="qwen2.5-coder:7b", min_length=1)
+    review_model: str = Field(default="qwen2.5-coder:7b", min_length=1)
     timeout_s: float = Field(default=4.0, gt=0, le=30)
     min_lines: int = Field(default=40, ge=1)
     max_tokens: int = Field(default=150, ge=32, le=512)
     input_max_lines: int = Field(default=120, ge=20)
     offline_cooldown_s: float = Field(default=60.0, ge=0)
+    generate_timeout_s: float = Field(default=300.0, gt=0, le=1800)
+    num_ctx: int = Field(default=8192, ge=2048)
+    coder_max_tokens: int = Field(default=3072, ge=256)
+    review_max_tokens: int = Field(default=768, ge=128)
+
+    @property
+    def fast(self) -> str:
+        """`fast_model`, sonst das ältere `model`."""
+        return self.fast_model or self.model
 
     @model_validator(mode="after")
     def _local_only(self) -> Self:
@@ -50,6 +62,13 @@ class OllamaConfig(_Config):
             )
         if url.path not in ("", "/") or url.query or url.username:
             raise ValueError("ollama.endpoint darf nur Schema, Host und Port enthalten")
+        for model in (self.fast, self.coder_model, self.review_model):
+            # Ollama reicht `…:cloud`/`…-cloud`-Modelle an entfernte Server weiter.
+            if model.lower().endswith(("-cloud", ":cloud")):
+                raise ValueError(f"Cloud-Modelle sind nicht erlaubt (nur lokal): {model}")
+        reserved = max(self.coder_max_tokens, self.review_max_tokens)
+        if reserved + 1024 > self.num_ctx:
+            raise ValueError("coder_/review_max_tokens + 1024 muss <= num_ctx sein")
         return self
 
 
@@ -58,6 +77,9 @@ TOKEN_KINDS = ("input", "output", "cache_read", "cache_write")
 
 class BudgetConfig(_Config):
     limit_5h: int | None = Field(default=None, gt=0)
+    weekly_token_limit: int | None = Field(default=None, gt=0)
+    weekly_reset_weekday: int = Field(default=0, ge=0, le=6)  # 0 = Montag, Ortszeit
+    weekly_reset_hour: int = Field(default=0, ge=0, le=23)
     warn_pct: float = Field(default=0.75, gt=0, lt=1)
     critical_pct: float = Field(default=0.90, gt=0, le=1)
     pace_factor: float = Field(default=1.0, gt=0)  # Stundenschwelle = limit/5 * Faktor
@@ -127,6 +149,11 @@ class HeimdallConfig(_Config):
     @property
     def db_file(self) -> Path:
         return self.db_path if self.db_path.is_absolute() else self.root / self.db_path
+
+    @property
+    def circuit_file(self) -> Path:
+        """Schutzschalter: Ollama war kürzlich nicht erreichbar."""
+        return self.db_file.parent / "ollama.offline"
 
     @property
     def state_path(self) -> Path:

@@ -36,9 +36,16 @@ COMMENTS: dict[str, str] = {
     "gate.min_changed_lines": "Mindestanzahl geänderter Zeilen für ein Review",
     "ollama": "Lokale Vorauswertung – Endpoint muss localhost sein (Tier-0-Daten bleiben lokal)",
     "ollama.model": "Modell für Log-Verdichtung; `heimdall doctor` prüft, ob es gepullt ist",
+    "ollama.fast_model": "neuer Name für `model` (hat Vorrang, falls gesetzt)",
+    "ollama.coder_model": "lokale Paket-Abarbeitung (`heimdall delegate`)",
+    "ollama.review_model": "lokales Diff-Review (`heimdall review --local`)",
+    "ollama.generate_timeout_s": "Zeitlimit je Coder-/Review-Antwort",
+    "ollama.num_ctx": "Kontextfenster für Coder/Review; größer = mehr RAM/VRAM",
     "ollama.timeout_s": "danach deterministischer Fallback (Kaltstart dauert oft länger)",
     "budget": "Token-Budget im 5h-Fenster (Pace = limit_5h / 5 pro Stunde)",
     "budget.limit_5h": "z. B. 2000000; ohne Limit nur Burn-Rate",
+    "budget.weekly_token_limit": "7-Tage-Kontingent; die strengere Ampel gilt",
+    "budget.weekly_reset_weekday": "Wochentag 0 (Montag) bis 6 (Sonntag), Ortszeit",
     "budget.agents_green": "empfohlene parallele Sub-Agents je Ampelfarbe",
     "cache": "Context-/Cache-Watcher für Rollover-Hinweise",
     "cache.ttl_s": "Prompt-Cache gilt danach als kalt",
@@ -111,16 +118,16 @@ class ModelCheck(BaseModel):
 
 def check_model(cfg: OllamaConfig, fetch: Fetch | None = None) -> ModelCheck:
     if not cfg.enabled:
-        return ModelCheck(configured=cfg.model, status="disabled")
+        return ModelCheck(configured=cfg.fast, status="disabled")
     try:
         models = list_models(cfg, fetch)
     except (OSError, ValueError):
-        return ModelCheck(configured=cfg.model, status="offline")
+        return ModelCheck(configured=cfg.fast, status="offline")
     names = [m.name for m in models]
-    if with_tag(cfg.model) in names:
-        return ModelCheck(configured=cfg.model, status="ok", available=names)
+    if with_tag(cfg.fast) in names:
+        return ModelCheck(configured=cfg.fast, status="ok", available=names)
     return ModelCheck(
-        configured=cfg.model, status="missing", available=names, candidates=suitable(models)
+        configured=cfg.fast, status="missing", available=names, candidates=suitable(models)
     )
 
 
@@ -195,14 +202,14 @@ class InitConfigResult(BaseModel):
 
 
 _HEADER = re.compile(r"^\s*(#\s*)?\[([\w.]+)\]\s*$")
-_MODEL = re.compile(r"^\s*(#\s*)?model\s*=")
 
 
-def set_model(text: str, model: str) -> str:
-    """Setzt nur `[ollama] model`; alle anderen Zeilen bleiben unverändert."""
+def set_model(text: str, model: str, key: str = "model") -> str:
+    """Setzt nur `[ollama] <key>`; alle anderen Zeilen bleiben unverändert."""
+    pattern = re.compile(rf"^\s*(#\s*)?{re.escape(key)}\s*=")
     lines = text.splitlines(keepends=True)
     nl = "\r\n" if "\r\n" in text else "\n"
-    entry = f"model = {_toml_value(model)}{nl}"
+    entry = f"{key} = {_toml_value(model)}{nl}"
     header = next(
         (i for i, ln in enumerate(lines) if (m := _HEADER.match(ln)) and m.group(2) == "ollama"),
         None,
@@ -215,14 +222,14 @@ def set_model(text: str, model: str) -> str:
         end = next(
             (i for i in range(header + 1, len(lines)) if _HEADER.match(lines[i])), len(lines)
         )
-        idx = next((i for i in range(header + 1, end) if _MODEL.match(lines[i])), None)
+        idx = next((i for i in range(header + 1, end) if pattern.match(lines[i])), None)
         if idx is None:
             lines.insert(header + 1, entry)
         else:
             lines[idx] = entry
         out = "".join(lines)
-    if tomllib.loads(out).get("ollama", {}).get("model") != model:
-        raise ValueError("config.toml: ollama.model ließ sich nicht eindeutig setzen")
+    if tomllib.loads(out).get("ollama", {}).get(key) != model:
+        raise ValueError(f"config.toml: ollama.{key} ließ sich nicht eindeutig setzen")
     return out
 
 
@@ -246,15 +253,16 @@ def init_config(
     result = InitConfigResult(
         path=path,
         model=check,
-        active_model=detected or cfg.ollama.model,
+        active_model=detected or cfg.ollama.fast,
         hint=model_hint(check),
     )
+    key = "fast_model" if cfg.ollama.fast_model else "model"  # fast_model hat Vorrang
     if patch:
         if not detected:
             return result  # nichts zu tun – Datei bleibt unangetastet
-        text = set_model(path.read_bytes().decode("utf-8"), detected)
+        text = set_model(path.read_bytes().decode("utf-8"), detected, key)
     else:
-        text = render_config({"ollama.model": detected} if detected else {})
+        text = render_config({f"ollama.{key}": detected} if detected else {})
     HeimdallConfig.model_validate({**tomllib.loads(text), "root": root})  # nie ungültig schreiben
     path.parent.mkdir(parents=True, exist_ok=True)
     if exists:
