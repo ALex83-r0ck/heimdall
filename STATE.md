@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1 ✅, nächstes: Paket 2 (`heimdall doctor`)
+Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–2 ✅, nächstes: Paket 3 (plugin.json + CLAUDE.md-Template)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -54,10 +54,11 @@ Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1 ✅, nächste
 - ~~Bekannt: Transcript-Dedup nur letzte message.id~~ → behoben in Phase 5
 
 - Dedup-Tabelle `booked_messages` (Key message.id → requestId → uuid), global über Sessions; Delta-Buchung bei nachträglich wachsender Usage; Cleanup >24 h (nach Buchungszeit)
+- `heimdall doctor` [--json]: Befunde nur OK/WARN, Exit 0 = alles OK, 1 = mind. ein WARN; läuft vor `load_config` (ungültige Config = Befund, dann Defaults); prüft Ollama per GET `/api/tags` (gleicher Proxy-/Redirect-freier Opener, Timeout ≤3 s, Modell ohne Tag = `:latest`), Hooks nur in Projekt-`.claude/settings(.local).json`, DB nur wenn Datei existiert (legt keine an), STATE-Marker genau 1× in richtiger Reihenfolge
 - Sub-Agent-Dateien `<session>/subagents/*.jsonl` werden mit eingelesen (eigener Cursor `<session>#<stem>`, immer Sidechain → nur Budget)
 
 ## Nächster Schritt
-Paket 2: `heimdall doctor` [--json] gemäß `.heimdall/phase5-scope.md`.
+Paket 3: `.claude-plugin/plugin.json` + `templates/CLAUDE.heimdall.md`, `heimdall install --with-claude-md` (idempotent, Marker `<!-- heimdall:rules:begin/end -->`).
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

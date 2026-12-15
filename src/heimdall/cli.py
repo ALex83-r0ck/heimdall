@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from heimdall import contract
+from heimdall import contract, doctor
 from heimdall.config import TOKEN_KINDS, HeimdallConfig, find_root, load_config
 from heimdall.db import connect, utc_now
 from heimdall.gate import GateError, build_gate, changed_lines, event_gate, phase_gate
@@ -92,6 +92,7 @@ def _parser() -> argparse.ArgumentParser:
     ch = sub.add_parser("check-handoff", help="Sub-Agent-Rückgabe gegen den Vertrag prüfen")
     ch.add_argument("file", nargs="?", type=Path)
 
+    sub.add_parser("doctor", help="Installation prüfen (Config, Ollama, Hooks, DB, STATE.md)")
     ins = sub.add_parser("install", help="Hooks einrichten, .heimdall/ und STATE.md anlegen")
     ins.add_argument(
         "--scope",
@@ -234,6 +235,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "hook":
         return _run_hook(args)
+    if args.cmd == "doctor":  # vor load_config: ungültige Config ist ein Befund, kein Abbruch
+        report = doctor.run(find_root(args.root or Path.cwd()))
+        _emit(args, report, doctor.format_report(report))
+        return 0 if report.ok else 1
     try:
         cfg = load_config(find_root(args.root or Path.cwd()))
         if args.cmd in ("gate", "build-gate", "event-gate"):

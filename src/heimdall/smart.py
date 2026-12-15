@@ -42,6 +42,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
+def http_get_json(url: str, timeout: float) -> dict[str, Any]:
+    with _OPENER.open(urllib.request.Request(url, method="GET"), timeout=timeout) as resp:
+        data = json.loads(resp.read())
+    if not isinstance(data, dict):
+        raise ValueError("Antwort ist kein JSON-Objekt")
+    return data
+
+
 def http_post_json(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
