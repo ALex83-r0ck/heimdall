@@ -1,7 +1,6 @@
 """`heimdall doctor`: Installation prüfen, Befunde als OK/WARN mit Handlungsempfehlung."""
 
 import json
-from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -11,12 +10,9 @@ from pydantic import BaseModel
 
 from heimdall.config import HeimdallConfig, load_config
 from heimdall.db import SCHEMA, connect
+from heimdall.initconfig import Fetch, check_model
 from heimdall.installer import MARK, heimdall_hooks
-from heimdall.smart import http_get_json
 from heimdall.state import BEGIN, END
-
-# (url, timeout_s) -> JSON-Antwort; austauschbar für Tests.
-Fetch = Callable[[str, float], dict[str, Any]]
 
 REQUIRED_TABLES = tuple(
     line.split("EXISTS", 1)[1].split("(", 1)[0].strip()
@@ -67,36 +63,29 @@ def check_config(root: Path) -> tuple[Finding, HeimdallConfig]:
         )
 
 
-def _with_tag(name: str) -> str:
-    return name if ":" in name else f"{name}:latest"
-
-
-def check_ollama(cfg: HeimdallConfig, fetch: Fetch = http_get_json) -> Finding:
-    o = cfg.ollama
-    if not o.enabled:
+def check_ollama(cfg: HeimdallConfig, fetch: Fetch | None = None) -> Finding:
+    check = check_model(cfg.ollama, fetch)
+    if check.status == "disabled":
         return _ok("ollama", "deaktiviert (deterministischer Trimmer aktiv)")
-    try:
-        data = fetch(o.endpoint.rstrip("/") + "/api/tags", min(o.timeout_s, 3.0))
-    except (OSError, ValueError) as exc:
+    if check.status == "offline":
         return _warn(
             "ollama",
-            f"nicht erreichbar unter {o.endpoint} ({type(exc).__name__})",
+            f"nicht erreichbar unter {cfg.ollama.endpoint}",
             "`ollama serve` starten oder `ollama.enabled = false` setzen",
         )
-    models = data.get("models")
-    names = sorted(
-        {
-            _with_tag(str(m.get("name") or m.get("model")))
-            for m in (models if isinstance(models, list) else [])
-            if isinstance(m, dict) and (m.get("name") or m.get("model"))
-        }
-    )
-    if _with_tag(o.model) in names:
-        return _ok("ollama", f"erreichbar, Modell {o.model} vorhanden")
-    fix = f"`ollama pull {o.model}`"
-    if names:
-        fix += f" oder `ollama.model` auf ein lokales Modell setzen ({', '.join(names[:5])})"
-    return _warn("ollama", f"Modell {o.model} fehlt", fix)
+    if check.status == "ok":
+        return _ok("ollama", f"erreichbar, Modell {check.configured} vorhanden")
+    if check.detected:
+        fix = f"`heimdall init-config --force --auto-model` (erkannt: {check.detected})"
+        fix += f" oder `ollama pull {check.configured}`"
+    else:
+        fix = f"`ollama pull {check.configured}`"
+        if check.available:
+            fix += (
+                " oder `ollama.model` auf ein lokales Modell setzen"
+                f" ({', '.join(check.available[:5])})"
+            )
+    return _warn("ollama", f"Modell {check.configured} fehlt", fix)
 
 
 def _load_settings(path: Path) -> dict[str, Any] | None:
@@ -203,7 +192,7 @@ def check_state(cfg: HeimdallConfig) -> Finding:
     return _ok("state", "Marker vorhanden")
 
 
-def run(root: Path, fetch: Fetch = http_get_json, home: Path | None = None) -> DoctorReport:
+def run(root: Path, fetch: Fetch | None = None, home: Path | None = None) -> DoctorReport:
     config_finding, cfg = check_config(root)
     findings = [
         config_finding,

@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–3 ✅, nächstes: Paket 4 (`heimdall init-config`) + README-Quickstart
+Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–4 ✅, nächstes: README-Quickstart, dann Phasen-Review
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -59,10 +59,13 @@ Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–3 ✅, näc
 - doctor erkennt Plugin über `enabledPlugins` (Projekt- und User-settings) und warnt bei Doppelregistrierung Plugin + settings
 - Regel-Template liegt als Paketdaten unter `src/heimdall/templates/CLAUDE.heimdall.md` (statt Repo-`templates/`, damit es im Wheel landet); `install --with-claude-md` schreibt byte-genau (keine Newline-Übersetzung, CRLF wird übernommen), unvollständige Marker → Fehler statt Überschreiben
 - `install --scope local` trägt zusätzlich `.claude/settings.local.json` in .gitignore ein
+- `heimdall init-config`: alle Werte auskommentiert (lokale Datei überschreibt pyproject, aktive Defaults würden Projektwerte ersetzen); Inhalt aus `HeimdallConfig()`-Defaults generiert (Roundtrip-Test); aktiver Header nur bei aktivem Wert; vorhandene Datei nur mit `--force`; geschrieben wird nur, was validiert
+- Modellerkennung (`initconfig.check_model`, auch von doctor genutzt): „passend“ = kein Embedding-Modell (Name `embed`, Familie bert/nomic-bert) und ≤8B Parameter; `--auto-model` setzt nur bei genau einem Kandidaten; doctor verweist dann auf `init-config --force --auto-model`
+- Lokal: `.heimdall/config.toml` mit `ollama.model = "qwen2.5:3b"` erzeugt; doctor komplett OK
 - Sub-Agent-Dateien `<session>/subagents/*.jsonl` werden mit eingelesen (eigener Cursor `<session>#<stem>`, immer Sidechain → nur Budget)
 
 ## Nächster Schritt
-Paket 4: `heimdall init-config` (kommentierte .heimdall/config.toml, Modell-Autoerkennung – lokal ist nur `qwen2.5:3b` vorhanden, Default `qwen2.5-coder:3b` fehlt), danach README-Quickstart und Phasen-Review.
+README-Quickstart (gh/Plugin + install + init-config + doctor + rollover), danach Phase-Gate + Phasen-Review für Phase 5.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

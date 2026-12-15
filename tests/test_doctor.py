@@ -8,12 +8,13 @@ from heimdall import doctor
 from heimdall.cli import main
 from heimdall.config import HeimdallConfig
 from heimdall.doctor import Level
+from heimdall.initconfig import Fetch
 from heimdall.installer import install
 
 MODEL = "qwen2.5-coder:3b"
 
 
-def _tags(*names: str) -> doctor.Fetch:
+def _tags(*names: str) -> Fetch:
     def fetch(url: str, timeout: float) -> dict[str, Any]:
         assert url.endswith("/api/tags")
         return {"models": [{"name": n} for n in names]}

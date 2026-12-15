@@ -152,7 +152,7 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def load_config(root: Path) -> HeimdallConfig:
+def load_config(root: Path, *, include_local: bool = True) -> HeimdallConfig:
     """`[tool.heimdall]` aus pyproject.toml, überschrieben von lokaler `.heimdall/config.toml`."""
     data: dict[str, Any] = {}
     pyproject = root / "pyproject.toml"
@@ -160,7 +160,7 @@ def load_config(root: Path) -> HeimdallConfig:
         with pyproject.open("rb") as fh:
             data = tomllib.load(fh).get("tool", {}).get("heimdall", {})
     local = root / ".heimdall" / "config.toml"
-    if local.is_file():
+    if include_local and local.is_file():
         with local.open("rb") as fh:
             data = _merge(data, tomllib.load(fh))
     return HeimdallConfig.model_validate({**data, "root": root})

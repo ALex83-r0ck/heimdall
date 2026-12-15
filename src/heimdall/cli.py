@@ -16,6 +16,7 @@ from heimdall.config import TOKEN_KINDS, HeimdallConfig, find_root, load_config
 from heimdall.db import connect, utc_now
 from heimdall.gate import GateError, build_gate, changed_lines, event_gate, phase_gate
 from heimdall.hooks import ALLOW, HookInput, HookOutput, post_tool_use, stop, user_prompt_submit
+from heimdall.initconfig import init_config
 from heimdall.installer import install
 from heimdall.loopguard import LoopGuard
 from heimdall.models import GateResult, LoopEvent, LoopStatus
@@ -93,6 +94,13 @@ def _parser() -> argparse.ArgumentParser:
     ch.add_argument("file", nargs="?", type=Path)
 
     sub.add_parser("doctor", help="Installation prüfen (Config, Ollama, Hooks, DB, STATE.md)")
+    ic = sub.add_parser("init-config", help="Kommentierte .heimdall/config.toml mit Defaults")
+    ic.add_argument("--force", action="store_true", help="vorhandene Datei überschreiben")
+    ic.add_argument(
+        "--auto-model",
+        action="store_true",
+        help="fehlt das Modell und passt genau ein lokales, dieses eintragen",
+    )
     ins = sub.add_parser("install", help="Hooks einrichten, .heimdall/ und STATE.md anlegen")
     ins.add_argument(
         "--scope",
@@ -244,6 +252,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = doctor.run(find_root(args.root or Path.cwd()))
         _emit(args, report, doctor.format_report(report))
         return 0 if report.ok else 1
+    if args.cmd == "init-config":
+        try:
+            ic_res = init_config(
+                find_root(args.root or Path.cwd()), force=args.force, auto_model=args.auto_model
+            )
+        except ValueError as exc:
+            print(f"heimdall: {exc}", file=sys.stderr)
+            return 1
+        text = f"OK {ic_res.path} (Modell: {ic_res.active_model}, {ic_res.model.status})"
+        if ic_res.hint:
+            text += f"\n→ {ic_res.hint}"
+        _emit(args, ic_res, text)
+        return 0
     try:
         cfg = load_config(find_root(args.root or Path.cwd()))
         if args.cmd in ("gate", "build-gate", "event-gate"):
