@@ -1,6 +1,7 @@
 """`heimdall doctor`: Installation prüfen, Befunde als OK/WARN mit Handlungsempfehlung."""
 
 import json
+import time
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ import duckdb
 from pydantic import BaseModel
 
 from heimdall.config import HeimdallConfig, load_config
-from heimdall.db import SCHEMA, connect
+from heimdall.db import SCHEMA
 from heimdall.initconfig import Fetch, check_model
 from heimdall.installer import MARK, heimdall_hooks
 from heimdall.state import BEGIN, END
@@ -76,7 +77,7 @@ def check_ollama(cfg: HeimdallConfig, fetch: Fetch | None = None) -> Finding:
     if check.status == "ok":
         return _ok("ollama", f"erreichbar, Modell {check.configured} vorhanden")
     if check.detected:
-        fix = f"`heimdall init-config --force --auto-model` (erkannt: {check.detected})"
+        fix = f"`heimdall init-config --auto-model` (erkannt: {check.detected})"
         fix += f" oder `ollama pull {check.configured}`"
     else:
         fix = f"`ollama pull {check.configured}`"
@@ -155,15 +156,32 @@ def check_hooks(root: Path, home: Path | None = None) -> Finding:
     return _ok("hooks", f"alle Hooks eingetragen ({', '.join(sorted(found))})")
 
 
+def _open_read_only(path: Path, retries: int = 10) -> duckdb.DuckDBPyConnection:
+    for attempt in range(retries):  # ein Hook-Prozess kann die DB kurz halten
+        try:
+            return duckdb.connect(str(path), read_only=True)
+        except duckdb.IOException:
+            if attempt == retries - 1:
+                raise
+            time.sleep(0.2)
+    raise AssertionError("unreachable")
+
+
 def check_db(cfg: HeimdallConfig) -> Finding:
+    """Nur lesend prüfen: doctor migriert nichts und legt keine Tabellen an."""
     path = cfg.db_file
     if not path.is_file():
         return _warn("db", f"{path} fehlt", "`heimdall install`")
     try:
-        con = connect(path)
+        con = _open_read_only(path)
         try:
+            present = {
+                r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()
+            }
+            missing = [t for t in REQUIRED_TABLES if t not in present]
             for table in REQUIRED_TABLES:
-                con.execute(f"SELECT count(*) FROM {table}").fetchone()
+                if table in present:
+                    con.execute(f"SELECT count(*) FROM {table}").fetchone()
         finally:
             con.close()
     except duckdb.Error as exc:
@@ -171,6 +189,12 @@ def check_db(cfg: HeimdallConfig) -> Finding:
             "db",
             f"DuckDB nicht lesbar: {str(exc).splitlines()[0]}",
             f"Hooks/Prozesse beenden; bei Defekt {path.name} löschen (wird neu angelegt)",
+        )
+    if missing:
+        return _warn(
+            "db",
+            f"Tabellen fehlen: {', '.join(missing)}",
+            "`heimdall install` (migriert das Schema)",
         )
     return _ok("db", f"DuckDB intakt ({len(REQUIRED_TABLES)} Tabellen)")
 

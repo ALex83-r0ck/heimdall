@@ -97,14 +97,22 @@ def merge_rules(text: str, rules: str, nl: str = "\n") -> str:
     return text + sep + block + nl
 
 
-def install_claude_md(root: Path) -> bool:
+def prepare_claude_md(root: Path) -> bytes | None:
+    """Neuer CLAUDE.md-Inhalt oder None (unverändert); wirft vor jedem Schreibzugriff."""
     path = root / "CLAUDE.md"
-    text = path.read_bytes().decode("utf-8") if path.exists() else ""
+    try:
+        text = path.read_bytes().decode("utf-8") if path.exists() else ""
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path} ist kein UTF-8: {exc}") from exc
     merged = merge_rules(text, rules_template(), "\r\n" if "\r\n" in text else "\n")
-    if merged == text:
-        return False
-    path.write_bytes(merged.encode("utf-8"))  # ohne Newline-Übersetzung
-    return True
+    return None if merged == text else merged.encode("utf-8")
+
+
+def install_claude_md(root: Path) -> bool:
+    content = prepare_claude_md(root)
+    if content is not None:
+        (root / "CLAUDE.md").write_bytes(content)  # ohne Newline-Übersetzung
+    return content is not None
 
 
 def install(
@@ -114,6 +122,9 @@ def install(
     with_claude_md: bool = False,
     hooks: bool = True,
 ) -> InstallResult:
+    claude_md = (
+        prepare_claude_md(cfg.root) if with_claude_md else None
+    )  # erst prüfen, dann schreiben
     name = "settings.local.json" if scope == "local" else "settings.json"
     settings_path = cfg.root / ".claude" / name
     current: dict[str, Any] = {}
@@ -132,7 +143,8 @@ def install(
         settings_path.parent.mkdir(parents=True, exist_ok=True)
         settings_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
 
-    claude_md_changed = install_claude_md(cfg.root) if with_claude_md else False
+    if claude_md is not None:
+        (cfg.root / "CLAUDE.md").write_bytes(claude_md)  # ohne Newline-Übersetzung
     con = connect(cfg.db_file)  # legt .heimdall/ samt Schema an
     try:
         state = StateStore(
@@ -147,5 +159,5 @@ def install(
         settings_changed=changed,
         gitignore_changed=_ensure_gitignore(cfg.root, scope),
         state_path=state_path,
-        claude_md_changed=claude_md_changed,
+        claude_md_changed=claude_md is not None,
     )

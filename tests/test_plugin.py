@@ -88,3 +88,10 @@ def test_no_hooks_leaves_settings_alone(tmp_path: Path) -> None:
     res = install(HeimdallConfig(root=tmp_path), hooks=False, with_claude_md=True)
     assert not res.settings_changed and not res.settings_path.exists()
     assert res.claude_md_changed and (tmp_path / "STATE.md").is_file()
+
+
+def test_broken_claude_md_aborts_before_any_write(tmp_path: Path) -> None:
+    (tmp_path / "CLAUDE.md").write_text(f"x\n{RULES_BEGIN}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unvollständig"):
+        install(HeimdallConfig(root=tmp_path), with_claude_md=True)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["CLAUDE.md"]

@@ -187,9 +187,43 @@ def render_config(active: dict[str, Any] | None = None) -> str:
 
 class InitConfigResult(BaseModel):
     path: Path
+    written: bool = False
+    backup: Path | None = None
     model: ModelCheck
     active_model: str
     hint: str = ""
+
+
+_HEADER = re.compile(r"^\s*(#\s*)?\[([\w.]+)\]\s*$")
+_MODEL = re.compile(r"^\s*(#\s*)?model\s*=")
+
+
+def set_model(text: str, model: str) -> str:
+    """Setzt nur `[ollama] model`; alle anderen Zeilen bleiben unverändert."""
+    lines = text.splitlines(keepends=True)
+    nl = "\r\n" if "\r\n" in text else "\n"
+    entry = f"model = {_toml_value(model)}{nl}"
+    header = next(
+        (i for i, ln in enumerate(lines) if (m := _HEADER.match(ln)) and m.group(2) == "ollama"),
+        None,
+    )
+    if header is None:
+        sep = "" if not text or text.endswith(("\n", "\r")) else nl
+        out = text + sep + f"{nl}[ollama]{nl}" + entry
+    else:
+        lines[header] = f"[ollama]{nl}"
+        end = next(
+            (i for i in range(header + 1, len(lines)) if _HEADER.match(lines[i])), len(lines)
+        )
+        idx = next((i for i in range(header + 1, end) if _MODEL.match(lines[i])), None)
+        if idx is None:
+            lines.insert(header + 1, entry)
+        else:
+            lines[idx] = entry
+        out = "".join(lines)
+    if tomllib.loads(out).get("ollama", {}).get("model") != model:
+        raise ValueError("config.toml: ollama.model ließ sich nicht eindeutig setzen")
+    return out
 
 
 def init_config(
@@ -200,25 +234,36 @@ def init_config(
     fetch: Fetch | None = None,
 ) -> InitConfigResult:
     path = root / ".heimdall" / CONFIG_NAME
-    if path.is_file() and not force:
+    exists = path.is_file()
+    if exists and not force and not auto_model:
         raise ValueError(f"{path} existiert bereits (überschreiben mit --force)")
-    cfg = load_config(root, include_local=False)  # eine alte lokale Datei wird ersetzt
+    patch = exists and not force  # vorhandene Datei: nur ollama.model anpassen
+    cfg = load_config(root, include_local=patch)
     check = check_model(cfg.ollama, fetch)
-    active: dict[str, Any] = {}
-    detected = check.detected
-    if auto_model and detected:
-        active["ollama.model"] = detected
+    detected = check.detected if auto_model else None
+    if detected:
         check = check.model_copy(update={"status": "auto"})
-    text = render_config(active)
-    HeimdallConfig.model_validate({**tomllib.loads(text), "root": root})  # nie ungültig schreiben
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return InitConfigResult(
+    result = InitConfigResult(
         path=path,
         model=check,
-        active_model=active.get("ollama.model", cfg.ollama.model),
+        active_model=detected or cfg.ollama.model,
         hint=model_hint(check),
     )
+    if patch:
+        if not detected:
+            return result  # nichts zu tun – Datei bleibt unangetastet
+        text = set_model(path.read_bytes().decode("utf-8"), detected)
+    else:
+        text = render_config({"ollama.model": detected} if detected else {})
+    HeimdallConfig.model_validate({**tomllib.loads(text), "root": root})  # nie ungültig schreiben
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if exists:
+        backup = path.with_name(CONFIG_NAME + ".bak")
+        backup.write_bytes(path.read_bytes())
+        result.backup = backup
+    path.write_bytes(text.encode("utf-8"))
+    result.written = True
+    return result
 
 
 def model_hint(check: ModelCheck) -> str:
@@ -226,7 +271,7 @@ def model_hint(check: ModelCheck) -> str:
         if check.detected:
             return (
                 f"Modell {check.configured} fehlt; lokal passt genau {check.detected}"
-                " → `heimdall init-config --force --auto-model`"
+                " → `heimdall init-config --auto-model`"
                 f" oder `ollama pull {check.configured}`"
             )
         return f"Modell {check.configured} fehlt → `ollama pull {check.configured}`"

@@ -120,3 +120,19 @@ def test_plugin_hooks_ok_and_duplicates_warn(project: Path, tmp_path_factory: An
     install(HeimdallConfig(root=project))
     dup = doctor.check_hooks(project, home=home)
     assert dup.level is Level.WARN and "doppelt" in dup.message
+
+
+def test_db_check_is_read_only_and_reports_missing_tables(project: Path) -> None:
+    import duckdb
+
+    db = project / ".heimdall" / "heimdall.duckdb"
+    db.parent.mkdir()
+    con = duckdb.connect(str(db))
+    con.execute("CREATE TABLE loop_events (id INTEGER)")
+    con.close()
+    f = doctor.check_db(HeimdallConfig(root=project))
+    assert f.level is Level.WARN and "booked_messages" in f.message
+    con = duckdb.connect(str(db), read_only=True)
+    tables = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
+    con.close()
+    assert tables == {"loop_events"}  # doctor hat nichts angelegt

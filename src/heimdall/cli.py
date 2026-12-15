@@ -265,7 +265,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ValueError as exc:
             print(f"heimdall: {exc}", file=sys.stderr)
             return 1
-        text = f"OK {ic_res.path} (Modell: {ic_res.active_model}, {ic_res.model.status})"
+        state = "geschrieben" if ic_res.written else "unverändert"
+        text = f"OK {ic_res.path} {state} (Modell: {ic_res.active_model}, {ic_res.model.status})"
+        if ic_res.backup:
+            text += f"\nBackup: {ic_res.backup}"
         if ic_res.hint:
             text += f"\n→ {ic_res.hint}"
         _emit(args, ic_res, text)

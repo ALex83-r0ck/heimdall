@@ -138,3 +138,33 @@ def test_cli_init_config_json(
     data = json.loads(capsys.readouterr().out)
     assert data["model"]["status"] == "offline" and data["path"].endswith("config.toml")
     assert main(["--root", str(project), "init-config"]) == 1
+
+
+def test_auto_model_on_existing_file_patches_only_model(project: Path) -> None:
+    init_config(project, fetch=_offline)
+    path = project / ".heimdall" / "config.toml"
+    own = path.read_text(encoding="utf-8").replace("# [budget]\n", "[budget]\nlimit_5h = 42\n")
+    path.write_text(own, encoding="utf-8")
+
+    res = init_config(project, auto_model=True, fetch=_tags(QWEN))
+    assert res.written and res.model.status == "auto" and res.backup is not None
+    new = path.read_text(encoding="utf-8")
+    assert load_config(project).budget.limit_5h == 42  # Nutzerwert bleibt
+    assert load_config(project).ollama.model == "qwen2.5:3b"
+    changed = [(a, b) for a, b in zip(own.splitlines(), new.splitlines(), strict=True) if a != b]
+    assert changed == [
+        ("# [ollama]", "[ollama]"),
+        (f'# model = "{DEFAULT}"', 'model = "qwen2.5:3b"'),
+    ]
+
+    again = init_config(project, auto_model=True, fetch=_tags(QWEN))  # Modell jetzt ok
+    assert not again.written and path.read_text(encoding="utf-8") == new
+
+
+def test_force_writes_backup(project: Path) -> None:
+    init_config(project, fetch=_offline)
+    path = project / ".heimdall" / "config.toml"
+    path.write_text("[budget]\nlimit_5h = 42\n", encoding="utf-8")
+    res = init_config(project, force=True, fetch=_offline)
+    assert res.backup is not None
+    assert res.backup.read_text(encoding="utf-8") == "[budget]\nlimit_5h = 42\n"

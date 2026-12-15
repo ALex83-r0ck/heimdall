@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–4 ✅, nächstes: README-Quickstart, dann Phasen-Review
+Phase 5 abgeschlossen – nächste Phase noch nicht festgelegt
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -9,6 +9,7 @@ Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–4 ✅, näc
 - Phase 2 – Claude-Code-Hooks (PostToolUse/PostToolUseFailure/Stop), `heimdall install`, Fix für Repos ohne Commit (Review bestanden)
 - Phase 3 – Lokale Ollama-Vorauswertung, semantische Signaturen, Telemetrie + `heimdall stats` (Review bestanden)
 - Phase 4 – Dual-Signatur-LoopGuard, BudgetGovernor (5h-Pacing), Context-/Cache-Watcher + `heimdall rollover`, `heimdall check-handoff` (Review bestanden)
+- Phase 5 – Exakte Transcript-Dedup, `heimdall doctor`, Claude-Code-Plugin + CLAUDE.md-Template, `init-config`, README-Quickstart (Review bestanden, 3 Befunde behoben)
 
 ## Phasenplan
 | Phase | Inhalt | Status |
@@ -18,7 +19,7 @@ Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–4 ✅, näc
 | 2 | Claude-Code-Hooks, Installer, Fix Repos ohne Commit | ✅ |
 | 3 | Ollama-Vorauswertung, semantische Signatur, Telemetrie/stats | ✅ |
 | 4 | Dual-LoopGuard, Budget-Pacing, Rollover, Sub-Agent-Vertrag | ✅ |
-| 5 | Exakte Dedup, doctor, Plugin/CLAUDE.md-Template, init-config | ⏳ |
+| 5 | Exakte Dedup, doctor, Plugin/CLAUDE.md-Template, init-config | ✅ |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -62,10 +63,12 @@ Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–4 ✅, näc
 - `heimdall init-config`: alle Werte auskommentiert (lokale Datei überschreibt pyproject, aktive Defaults würden Projektwerte ersetzen); Inhalt aus `HeimdallConfig()`-Defaults generiert (Roundtrip-Test); aktiver Header nur bei aktivem Wert; vorhandene Datei nur mit `--force`; geschrieben wird nur, was validiert
 - Modellerkennung (`initconfig.check_model`, auch von doctor genutzt): „passend“ = kein Embedding-Modell (Name `embed`, Familie bert/nomic-bert) und ≤8B Parameter; `--auto-model` setzt nur bei genau einem Kandidaten; doctor verweist dann auf `init-config --force --auto-model`
 - Lokal: `.heimdall/config.toml` mit `ollama.model = "qwen2.5:3b"` erzeugt; doctor komplett OK
+- Review-Fixes Phase 5: doctor öffnet DuckDB read-only (keine Migration, fehlende Tabellen = WARN); `init-config --auto-model` auf vorhandener Datei patcht nur `[ollama] model` (+ `.bak`), `--force` schreibt immer `.bak`; `install` bereitet CLAUDE.md vor jedem Schreibzugriff vor (kein halbes Install); `install --no-hooks` für Plugin-Nutzer
+- Bekannt/akzeptiert: Dedup-Einträge >24 h gelöscht → bei neu geschriebenem Transkript könnten alte Nachrichten erneut gebucht werden (außerhalb des 5h-Fensters irrelevant)
 - Sub-Agent-Dateien `<session>/subagents/*.jsonl` werden mit eingelesen (eigener Cursor `<session>#<stem>`, immer Sidechain → nur Budget)
 
 ## Nächster Schritt
-README-Quickstart (gh/Plugin + install + init-config + doctor + rollover), danach Phase-Gate + Phasen-Review für Phase 5.
+Phase 5 fertig. Offen: Push nach origin (main ist mehrere Commits voraus, Plugin-Installation per `/plugin marketplace add` braucht das gepushte Repo); Lizenz klären (plugin.json ohne `license`); nächste Phase mit Nutzer festlegen.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)
