@@ -134,7 +134,7 @@ def check_model(cfg: OllamaConfig, fetch: Fetch | None = None) -> ModelCheck:
 # --- TOML-Ausgabe ---------------------------------------------------------------------
 
 
-def _toml_value(value: Any) -> str:
+def toml_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int | float):
@@ -144,7 +144,7 @@ def _toml_value(value: Any) -> str:
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, list):
-        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+        return "[" + ", ".join(toml_value(v) for v in value) + "]"
     raise TypeError(f"nicht serialisierbar: {value!r}")
 
 
@@ -168,7 +168,7 @@ def _table(path: str, values: dict[str, Any], active: dict[str, Any]) -> list[st
     for key, value in scalars.items():
         dotted = f"{path}.{key}" if path else key
         if dotted in active:
-            lines.append(f"{_key(key)} = {_toml_value(active[dotted])}")
+            lines.append(f"{_key(key)} = {toml_value(active[dotted])}")
             continue
         note = _comment(dotted)
         if value is None:
@@ -176,7 +176,7 @@ def _table(path: str, values: dict[str, Any], active: dict[str, Any]) -> list[st
             lines.append(f"# {_key(key)} =")
         else:
             lines += note
-            lines.append(f"# {_key(key)} = {_toml_value(value)}")
+            lines.append(f"# {_key(key)} = {toml_value(value)}")
     for key, value in nested.items():
         lines += _table(f"{path}.{key}" if path else key, value, active)
     return lines
@@ -218,7 +218,7 @@ def set_model(text: str, model: str, key: str = "model") -> str:
     pattern = re.compile(rf"^\s*(#\s*)?{re.escape(key)}\s*=")
     lines = text.splitlines(keepends=True)
     nl = "\r\n" if "\r\n" in text else "\n"
-    entry = f"{key} = {_toml_value(model)}{nl}"
+    entry = f"{key} = {toml_value(model)}{nl}"
     header = next(
         (i for i, ln in enumerate(lines) if (m := _HEADER.match(ln)) and m.group(2) == "ollama"),
         None,

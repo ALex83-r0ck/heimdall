@@ -153,6 +153,7 @@ class Tool(NamedTuple):
     args: type[_Args]
     run: Callable[[HeimdallConfig, Any], ToolResult]
     read_only: bool = False
+    needs_project: bool = False  # führt Projekt-Befehle aus oder schreibt in den Projektordner
 
 
 TOOLS: dict[str, Tool] = {
@@ -167,27 +168,32 @@ TOOLS: dict[str, Tool] = {
         " mit Akzeptanzkriterien). Erst nach Zustimmung des Nutzers aufrufen.",
         LockArgs,
         _lock,
+        needs_project=True,
     ),
     "heimdall_gate": Tool(
         "Führt Build-Gate (Linter, Tests) und Event-Gate (Diff-Schwelle) im Projekt aus.",
         GateArgs,
         _gate,
+        needs_project=True,
     ),
     "heimdall_delegate": Tool(
         "Lässt ein Teilpaket vom lokalen Coder-Modell umsetzen, inkl. Build-Gate und Retry."
         " Ergebnis im Format STATUS/FILES/DELTA/BLOCKER.",
         DelegateArgs,
         _delegate,
+        needs_project=True,
     ),
     "heimdall_review_local": Tool(
         "Prüft den aktuellen Diff lokal gegen die Akzeptanzkriterien der Phase: PASS | ISSUES.",
         ReviewArgs,
         _review,
+        needs_project=True,
     ),
     "heimdall_loop_record": Tool(
         "Meldet einen Fehler an den LoopGuard: OK | BLOCKED (gleicher Fehler wiederholt).",
         LoopArgs,
         _loop,
+        needs_project=True,
     ),
     "heimdall_trim": Tool(
         "Verdichtet lange Logs auf den Fehlerkern (lokal, deterministischer Fallback).",
@@ -228,14 +234,17 @@ class McpServer:
     def __init__(self, root: Path) -> None:
         self._root = root
 
-    def _config(self, project: str | None) -> HeimdallConfig:
+    def _config(self, project: str | None, tool: Tool) -> HeimdallConfig:
         root = self._root
         if project:
             root = Path(project)
             if not root.is_absolute():
                 raise ValueError(f"project muss ein absoluter Pfad sein: {project}")
+        if not root.is_dir():
+            raise ValueError(f"{root} ist kein Ordner")
         # Das Gate führt Befehle aus der Projekt-Config aus: nur eingerichtete Projekte zulassen.
-        if not is_project(root):
+        # Budget, Status, Übergabe und Trimmer laufen auch im globalen Modus (ohne Dateien dort).
+        if tool.needs_project and not is_project(root):
             raise ValueError(
                 f"{root} ist kein Heimdall-Projekt; dort zuerst `heimdall install` ausführen"
             )
@@ -247,7 +256,7 @@ class McpServer:
             raise _RpcError(INVALID_PARAMS, f"Unbekanntes Tool: {params.get('name')}")
         try:
             args = tool.args.model_validate(params.get("arguments") or {})
-            result = tool.run(self._config(args.project), args)
+            result = tool.run(self._config(args.project, tool), args)
         except ValidationError as exc:
             lines = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:5]]
             result = ToolResult("Ungültige Argumente oder Konfiguration: " + "; ".join(lines), True)

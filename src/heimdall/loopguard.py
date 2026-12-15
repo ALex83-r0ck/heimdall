@@ -139,3 +139,10 @@ class LoopGuard:
     def progress(self, session: str = "") -> None:
         """Markiert Fortschritt und setzt die Serien der Session zurück."""
         self._insert(LoopEvent(tool_name=PROGRESS, session=session), PROGRESS, None, 0, 0)
+
+    def reset_all(self) -> int:
+        """Setzt die Serien aller Sessions zurück; liefert die Anzahl der Sessions."""
+        rows = self._con.execute("SELECT DISTINCT session FROM loop_events").fetchall()
+        for (session,) in rows:
+            self.progress(str(session))
+        return len(rows)

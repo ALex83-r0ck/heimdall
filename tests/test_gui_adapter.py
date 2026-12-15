@@ -160,9 +160,11 @@ def test_context_gauge_levels(cfg: HeimdallConfig, clock: FakeClock) -> None:
 def test_switch_project(cfg: HeimdallConfig, tmp_path_factory: pytest.TempPathFactory) -> None:
     other = tmp_path_factory.mktemp("zweites")
     adapter = _adapter(cfg)
-    with pytest.raises(ValueError, match="kein Heimdall-Projekt"):
-        adapter.switch_project(str(other))
+    with pytest.raises(ValueError, match="kein Ordner"):
+        adapter.switch_project(str(other / "fehlt"))
     assert adapter.root == cfg.root.resolve()
+    assert "globaler Modus" in adapter.switch_project(str(other))
+    assert list(other.iterdir()) == []
     (other / ".heimdall").mkdir()
     adapter.switch_project(f'"{other}"')  # Windows „Als Pfad kopieren“ setzt Anführungszeichen
     assert adapter.snapshot().project == str(other.resolve())
@@ -234,7 +236,9 @@ def test_recent_projects(tmp_path: Path) -> None:
     assert len(projects.recent()) == projects.MAX_PROJECTS
     assert StateAdapter(roots[-2]).other_projects()[0] == roots[-1]
     (roots[-2] / ".heimdall").rmdir()
-    assert projects.recent()[0] == roots[-1]  # gelöschte Projekte verschwinden
+    assert projects.recent()[0] == roots[-2]  # ohne Einrichtung bleibt es (globaler Modus)
+    roots[-2].rmdir()
+    assert projects.recent()[0] == roots[-1]  # gelöschte Ordner verschwinden
     for broken in ("{", "[]", '{"projects": 1}'):
         projects.store_file().write_text(broken, encoding="utf-8")
         assert projects.recent() == []
@@ -289,3 +293,79 @@ def test_start_errors_are_shown_without_console(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(gui_main, "_show_error", shown.append)
     assert gui_main.main() == 1
     assert "uv sync --extra gui" in shown[0]
+
+
+# --- Phase 9: globaler Modus und vollständige Steuerung ----------------------------------
+
+
+def test_unmanaged_folder_reads_budget_and_refuses_project_actions(tmp_path: Path) -> None:
+    folder = tmp_path / "frei"
+    folder.mkdir()
+    adapter = StateAdapter(folder, fetch=tags("qwen2.5:3b"))
+    snap = adapter.snapshot()
+    assert not snap.managed and not snap.five_hour.has_limit and "kein Limit" in snap.five_hour.text
+    for action in (
+        adapter.gate,
+        adapter.review,
+        lambda: adapter.set_phase("Phase 1"),
+        lambda: adapter.add_blocker("x"),
+        lambda: adapter.delegate("x", "a.py"),
+        adapter.confirm_plan,
+        lambda: adapter.init_config(global_=False),
+    ):
+        with pytest.raises(ValueError, match="eingerichteten Projekten"):
+            action()
+    assert "Ampel" in adapter.status_text() and adapter.stats()
+    assert list(folder.iterdir()) == []
+    assert "Gespeichert" in adapter.save_settings("global", {"budget.limit_5h": "4M"})
+    snap = adapter.snapshot()
+    assert snap.five_hour.has_limit and "4.00M" in snap.five_hour.text
+    assert "Eingerichtet" in adapter.setup_project()
+    assert adapter.snapshot().managed and (folder / "STATE.md").is_file()
+    assert not (folder / "CLAUDE.md").exists() and not (folder / ".claude").exists()
+
+
+def test_phase_steps_blockers_and_loops(cfg: HeimdallConfig) -> None:
+    adapter = _adapter(cfg)
+    adapter.set_phase("Phase 9 – GUI")
+    adapter.add_step("Adapter fertig")
+    adapter.add_blocker("Kivy fehlt")
+    snap = adapter.snapshot()
+    assert snap.phase == "Phase 9 – GUI" and snap.steps[-1].text == "Adapter fertig"
+    assert [b.text for b in snap.blockers] == ["Kivy fehlt"]
+    assert "Phase 9 – GUI" in (cfg.root / "STATE.md").read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        adapter.set_phase("  ")
+    assert "0 Sessions" in adapter.reset_loops()
+
+
+def test_plan_confirm_relocks(cfg: HeimdallConfig) -> None:
+    adapter = _adapter(cfg)
+    with pytest.raises(ValueError, match="fehlt"):
+        adapter.confirm_plan()
+    (cfg.root / "PLAN.md").write_text("# PLAN\n\n## Ziel\nx\n", encoding="utf-8")
+    assert adapter.snapshot().plan_state == "offen"
+    adapter.confirm_plan()
+    assert adapter.snapshot().plan_state == "gelockt"
+    with (cfg.root / "PLAN.md").open("a", encoding="utf-8") as fh:
+        fh.write("\n## Phase 2 – neu\n")
+    assert adapter.snapshot().plan_state == "verändert"
+    adapter.confirm_plan()
+    assert adapter.snapshot().plan_state == "gelockt"
+
+
+def test_tools_trim_and_handoff_check(cfg: HeimdallConfig) -> None:
+    adapter = _adapter(cfg)
+    log = "\n".join(f"line {i}" for i in range(200)) + "\nError: boom\n"
+    assert len(adapter.trim(log).splitlines()) < 60
+    assert adapter.check_handoff("STATUS: done\nFILES: a.py\nDELTA:\n- ok").startswith("gültig")
+    assert "verletzt" in adapter.check_handoff("irgendwas")
+    with pytest.raises(ValueError):
+        adapter.trim(" ")
+
+
+def test_rollover_with_goal_and_build_only_gate(cfg: HeimdallConfig) -> None:
+    adapter = _adapter(cfg)
+    text = adapter.rollover("Ziel X", "Weiter mit Y")
+    assert "Ziel X" in text and "Weiter mit Y" in text
+    assert "BUILD_FAILED" in adapter.gate(build_only=True)

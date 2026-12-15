@@ -142,3 +142,20 @@ def acceptance(text: str, phase: str | None) -> list[str]:
             if "akzeptanzkriterien" in sub_title.lower() and (items := _items(sub_body)):
                 return items
     return []
+
+
+def confirm(root: Path) -> Path:
+    """Bestätigt die aktuelle PLAN.md (z. B. nach einer neuen Phase) und lockt sie neu."""
+    path = root / PLAN_NAME
+    text = read(root)
+    if not text:
+        raise ValueError(f"{PLAN_NAME} fehlt")
+    match = _MARKER.search(text)
+    if match:
+        head, body = text[: match.start()], text[match.end() :]
+    else:
+        first, _, body = text.partition("\n")
+        head = first + "\n"
+    marker = f"<!-- heimdall:plan:locked sha256={_digest(body)} -->\n"
+    path.write_bytes((head + marker + body).encode("utf-8"))
+    return path
