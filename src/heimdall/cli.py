@@ -114,6 +114,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Kompakte Heimdall-Regeln idempotent in CLAUDE.md einfügen (Marker-Block)",
     )
+    ins.add_argument(
+        "--no-hooks",
+        action="store_true",
+        help="keine Hooks eintragen (bei Nutzung des Claude-Code-Plugins)",
+    )
     return p
 
 
@@ -276,7 +281,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             _emit(args, res, res.text)
             return 0 if res.valid else 2
         if args.cmd == "install":
-            inst = install(cfg, args.scope, args.command, args.with_claude_md)
+            inst = install(cfg, args.scope, args.command, args.with_claude_md, not args.no_hooks)
             _emit(
                 args,
                 inst,

@@ -82,3 +82,9 @@ def test_local_scope_gitignores_local_settings(tmp_path: Path) -> None:
     assert ".heimdall/" in lines and ".claude/settings.local.json" in lines
     install(HeimdallConfig(root=tmp_path), scope="project")
     assert (tmp_path / ".gitignore").read_text(encoding="utf-8").splitlines() == lines
+
+
+def test_no_hooks_leaves_settings_alone(tmp_path: Path) -> None:
+    res = install(HeimdallConfig(root=tmp_path), hooks=False, with_claude_md=True)
+    assert not res.settings_changed and not res.settings_path.exists()
+    assert res.claude_md_changed and (tmp_path / "STATE.md").is_file()

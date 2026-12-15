@@ -112,6 +112,7 @@ def install(
     scope: Scope = "local",
     command: str = "uv run heimdall",
     with_claude_md: bool = False,
+    hooks: bool = True,
 ) -> InstallResult:
     name = "settings.local.json" if scope == "local" else "settings.json"
     settings_path = cfg.root / ".claude" / name
@@ -125,7 +126,7 @@ def install(
         if not isinstance(current, dict):
             raise ValueError(f"{settings_path}: JSON-Objekt erwartet")
 
-    merged = merge_hooks(current, command)
+    merged = merge_hooks(current, command) if hooks else current  # Plugin bringt eigene Hooks
     changed = merged != current
     if changed:
         settings_path.parent.mkdir(parents=True, exist_ok=True)
