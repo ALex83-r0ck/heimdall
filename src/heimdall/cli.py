@@ -101,6 +101,11 @@ def _parser() -> argparse.ArgumentParser:
         help="local = .claude/settings.local.json, project = .claude/settings.json",
     )
     ins.add_argument("--command", default="uv run heimdall", help="Aufruf-Präfix im Hook")
+    ins.add_argument(
+        "--with-claude-md",
+        action="store_true",
+        help="Kompakte Heimdall-Regeln idempotent in CLAUDE.md einfügen (Marker-Block)",
+    )
     return p
 
 
@@ -250,12 +255,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             _emit(args, res, res.text)
             return 0 if res.valid else 2
         if args.cmd == "install":
-            inst = install(cfg, args.scope, args.command)
+            inst = install(cfg, args.scope, args.command, args.with_claude_md)
             _emit(
                 args,
                 inst,
                 f"OK settings={inst.settings_path} changed={inst.settings_changed}"
-                f" gitignore_changed={inst.gitignore_changed} state={inst.state_path}",
+                f" gitignore_changed={inst.gitignore_changed} state={inst.state_path}"
+                f" claude_md_changed={inst.claude_md_changed}",
             )
             return 0
         return _run_stateful(args, cfg)

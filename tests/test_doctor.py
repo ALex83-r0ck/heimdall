@@ -37,12 +37,12 @@ def _levels(report: doctor.DoctorReport) -> dict[str, Level]:
 
 def test_fresh_install_is_all_ok(project: Path) -> None:
     install(HeimdallConfig(root=project))
-    report = doctor.run(project, _tags(MODEL, "llama3:8b"))
+    report = doctor.run(project, _tags(MODEL, "llama3:8b"), home=project)
     assert report.ok, doctor.format_report(report)
 
 
 def test_uninstalled_project_warns_with_fixes(project: Path) -> None:
-    report = doctor.run(project, _tags(MODEL))
+    report = doctor.run(project, _tags(MODEL), home=project)
     levels = _levels(report)
     assert not report.ok
     assert levels["hooks"] is levels["db"] is levels["state"] is Level.WARN
@@ -71,22 +71,22 @@ def test_partial_hooks_are_reported(project: Path) -> None:
     settings.parent.mkdir()
     hook = {"hooks": [{"type": "command", "command": "uv run heimdall hook stop"}]}
     settings.write_text(json.dumps({"hooks": {"Stop": [hook]}}), encoding="utf-8")
-    f = doctor.check_hooks(project)
+    f = doctor.check_hooks(project, home=project)
     assert f.level is Level.WARN and "UserPromptSubmit" in f.message and "Stop" not in f.message
 
     settings.write_text("{kaputt", encoding="utf-8")
-    assert "ungültiges JSON" in doctor.check_hooks(project).message
+    assert "ungültiges JSON" in doctor.check_hooks(project, home=project).message
 
 
 def test_invalid_config_is_a_finding_not_a_crash(project: Path) -> None:
     local = project / ".heimdall" / "config.toml"
     local.parent.mkdir()
     local.write_text('[ollama]\nendpoint = "http://example.com:11434"\n', encoding="utf-8")
-    report = doctor.run(project, _tags(MODEL))
+    report = doctor.run(project, _tags(MODEL), home=project)
     assert _levels(report)["config"] is Level.WARN
 
     local.write_text("das ist [kein toml", encoding="utf-8")
-    assert _levels(doctor.run(project, _tags(MODEL)))["config"] is Level.WARN
+    assert _levels(doctor.run(project, _tags(MODEL), home=project))["config"] is Level.WARN
 
 
 def test_broken_state_markers(project: Path) -> None:
@@ -105,3 +105,17 @@ def test_cli_json_output(project: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert code == 1 and data["ok"] is False
     assert {f["check"] for f in data["findings"]} == {"config", "ollama", "hooks", "db", "state"}
     assert all(f["level"] in ("OK", "WARN") for f in data["findings"])
+
+
+def test_plugin_hooks_ok_and_duplicates_warn(project: Path, tmp_path_factory: Any) -> None:
+    home = tmp_path_factory.mktemp("home")
+    (home / ".claude").mkdir()
+    (home / ".claude" / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {"heimdall@heimdall": True}}), encoding="utf-8"
+    )
+    f = doctor.check_hooks(project, home=home)
+    assert f.level is Level.OK and "Plugin" in f.message
+
+    install(HeimdallConfig(root=project))
+    dup = doctor.check_hooks(project, home=home)
+    assert dup.level is Level.WARN and "doppelt" in dup.message

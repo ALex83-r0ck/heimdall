@@ -99,14 +99,18 @@ def check_ollama(cfg: HeimdallConfig, fetch: Fetch = http_get_json) -> Finding:
     return _warn("ollama", f"Modell {o.model} fehlt", fix)
 
 
-def _hook_events(path: Path) -> set[str] | None:
-    """Events mit Heimdall-Hook; None bei ungültigem JSON."""
+def _load_settings(path: Path) -> dict[str, Any] | None:
+    """Settings-JSON; {} wenn die Datei fehlt, None wenn sie ungültig ist."""
+    if not path.is_file():
+        return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8") or "{}")
     except (OSError, ValueError):
         return None
-    if not isinstance(data, dict):
-        return None
+    return data if isinstance(data, dict) else None
+
+
+def _hook_events(data: dict[str, Any]) -> set[str]:
     hooks = data.get("hooks")
     events: set[str] = set()
     for event, groups in (hooks if isinstance(hooks, dict) else {}).items():
@@ -117,27 +121,48 @@ def _hook_events(path: Path) -> set[str] | None:
     return events
 
 
-def check_hooks(root: Path) -> Finding:
+def _plugin_enabled(data: dict[str, Any]) -> bool:
+    plugins = data.get("enabledPlugins")
+    return isinstance(plugins, dict) and any(
+        str(k).split("@", 1)[0] == "heimdall" and v is True for k, v in plugins.items()
+    )
+
+
+def check_hooks(root: Path, home: Path | None = None) -> Finding:
     found: set[str] = set()
     broken: list[str] = []
-    for name in ("settings.local.json", "settings.json"):
-        path = root / ".claude" / name
-        if not path.is_file():
+    plugin = False
+    for path in (root / ".claude" / "settings.local.json", root / ".claude" / "settings.json"):
+        data = _load_settings(path)
+        if data is None:
+            broken.append(path.name)
             continue
-        events = _hook_events(path)
-        if events is None:
-            broken.append(name)
-        else:
-            found |= events
+        found |= _hook_events(data)
+        plugin |= _plugin_enabled(data)
+    user = _load_settings((home or Path.home()) / ".claude" / "settings.json")
+    plugin |= bool(user) and _plugin_enabled(user or {})
     if broken:
         return _warn(
             "hooks",
             f"ungültiges JSON in .claude/{', .claude/'.join(broken)}",
             "Datei reparieren, danach `heimdall install`",
         )
+    if plugin and found:
+        return _warn(
+            "hooks",
+            "Hooks doppelt registriert (Plugin + settings) → Ereignisse werden doppelt verarbeitet",
+            "Einträge mit `heimdall hook` aus .claude/settings*.json entfernen"
+            " oder das Plugin deaktivieren",
+        )
+    if plugin:
+        return _ok("hooks", "über das Claude-Code-Plugin aktiv")
     missing = [e for e in heimdall_hooks("heimdall") if e not in found]
     if missing:
-        return _warn("hooks", f"fehlende Hooks: {', '.join(missing)}", "`heimdall install`")
+        return _warn(
+            "hooks",
+            f"fehlende Hooks: {', '.join(missing)}",
+            "`heimdall install` oder Plugin installieren (`/plugin install heimdall@heimdall`)",
+        )
     return _ok("hooks", f"alle Hooks eingetragen ({', '.join(sorted(found))})")
 
 
@@ -178,12 +203,12 @@ def check_state(cfg: HeimdallConfig) -> Finding:
     return _ok("state", "Marker vorhanden")
 
 
-def run(root: Path, fetch: Fetch = http_get_json) -> DoctorReport:
+def run(root: Path, fetch: Fetch = http_get_json, home: Path | None = None) -> DoctorReport:
     config_finding, cfg = check_config(root)
     findings = [
         config_finding,
         check_ollama(cfg, fetch),
-        check_hooks(cfg.root),
+        check_hooks(cfg.root, home),
         check_db(cfg),
         check_state(cfg),
     ]

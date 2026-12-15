@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–2 ✅, nächstes: Paket 3 (plugin.json + CLAUDE.md-Template)
+Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–3 ✅, nächstes: Paket 4 (`heimdall init-config`) + README-Quickstart
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -55,10 +55,14 @@ Phase 5 – in Arbeit (siehe `.heimdall/phase5-scope.md`); Paket 1–2 ✅, näc
 
 - Dedup-Tabelle `booked_messages` (Key message.id → requestId → uuid), global über Sessions; Delta-Buchung bei nachträglich wachsender Usage; Cleanup >24 h (nach Buchungszeit)
 - `heimdall doctor` [--json]: Befunde nur OK/WARN, Exit 0 = alles OK, 1 = mind. ein WARN; läuft vor `load_config` (ungültige Config = Befund, dann Defaults); prüft Ollama per GET `/api/tags` (gleicher Proxy-/Redirect-freier Opener, Timeout ≤3 s, Modell ohne Tag = `:latest`), Hooks nur in Projekt-`.claude/settings(.local).json`, DB nur wenn Datei existiert (legt keine an), STATE-Marker genau 1× in richtiger Reihenfolge
+- Plugin: `.claude-plugin/plugin.json` + `marketplace.json` (source `./`, installierbar per `/plugin marketplace add ALex83-r0ck/heimdall`); Hooks in `hooks/hooks.json` (Konventionspfad, nicht in plugin.json referenziert) mit `uv run --project "${CLAUDE_PLUGIN_ROOT}" heimdall`, per Test synchron zu `heimdall_hooks()`; kein `license`-Feld (kein LICENSE im Repo)
+- doctor erkennt Plugin über `enabledPlugins` (Projekt- und User-settings) und warnt bei Doppelregistrierung Plugin + settings
+- Regel-Template liegt als Paketdaten unter `src/heimdall/templates/CLAUDE.heimdall.md` (statt Repo-`templates/`, damit es im Wheel landet); `install --with-claude-md` schreibt byte-genau (keine Newline-Übersetzung, CRLF wird übernommen), unvollständige Marker → Fehler statt Überschreiben
+- `install --scope local` trägt zusätzlich `.claude/settings.local.json` in .gitignore ein
 - Sub-Agent-Dateien `<session>/subagents/*.jsonl` werden mit eingelesen (eigener Cursor `<session>#<stem>`, immer Sidechain → nur Budget)
 
 ## Nächster Schritt
-Paket 3: `.claude-plugin/plugin.json` + `templates/CLAUDE.heimdall.md`, `heimdall install --with-claude-md` (idempotent, Marker `<!-- heimdall:rules:begin/end -->`).
+Paket 4: `heimdall init-config` (kommentierte .heimdall/config.toml, Modell-Autoerkennung – lokal ist nur `qwen2.5:3b` vorhanden, Default `qwen2.5-coder:3b` fehlt), danach README-Quickstart und Phasen-Review.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

@@ -1,0 +1,16 @@
+{
+  "name": "heimdall",
+  "version": "0.1.0",
+  "description": "Lokal-first Build-Orchestrierung: Phase-Gate, LoopGuard, Token-Budget-Pacing und Context-Rollover für Claude Code (Python, DuckDB, Ollama).",
+  "author": {
+    "name": "ALex83-r0ck"
+  },
+  "keywords": [
+    "orchestration",
+    "token-budget",
+    "loop-guard",
+    "phase-gate",
+    "ollama"
+  ],
+  "repository": "https://github.com/ALex83-r0ck/heimdall"
+}

@@ -1,6 +1,7 @@
 """`heimdall install`: Hooks idempotent in .claude/settings*.json eintragen."""
 
 import json
+from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal
 
@@ -13,6 +14,9 @@ from heimdall.state import BudgetLedger, StateStore
 MARK = "heimdall hook "
 FILE_MATCHER = "Bash|Edit|MultiEdit|Write|NotebookEdit|Agent|Task"
 Scope = Literal["local", "project"]
+RULES_BEGIN = "<!-- heimdall:rules:begin -->"
+RULES_END = "<!-- heimdall:rules:end -->"
+LOCAL_SETTINGS = ".claude/settings.local.json"
 
 
 class InstallResult(BaseModel):
@@ -20,6 +24,7 @@ class InstallResult(BaseModel):
     settings_changed: bool
     gitignore_changed: bool
     state_path: Path
+    claude_md_changed: bool = False
 
 
 def _ours(hook: Any) -> bool:
@@ -61,18 +66,52 @@ def merge_hooks(settings: dict[str, Any], command: str) -> dict[str, Any]:
     return result
 
 
-def _ensure_gitignore(root: Path) -> bool:
+def _ensure_gitignore(root: Path, scope: Scope) -> bool:
     path = root / ".gitignore"
     text = path.read_text(encoding="utf-8") if path.exists() else ""
-    if any(line.strip().rstrip("/") == ".heimdall" for line in text.splitlines()):
+    present = {line.strip().lstrip("/").rstrip("/") for line in text.splitlines()}
+    wanted = [".heimdall/"] + ([LOCAL_SETTINGS] if scope == "local" else [])
+    missing = [w for w in wanted if w.rstrip("/") not in present]
+    if not missing:
         return False
     sep = "" if not text or text.endswith("\n") else "\n"
-    path.write_text(f"{text}{sep}.heimdall/\n", encoding="utf-8")
+    path.write_text(text + sep + "".join(f"{m}\n" for m in missing), encoding="utf-8")
+    return True
+
+
+def rules_template() -> str:
+    return files("heimdall").joinpath("templates/CLAUDE.heimdall.md").read_text(encoding="utf-8")
+
+
+def merge_rules(text: str, rules: str, nl: str = "\n") -> str:
+    """Setzt den Regelblock zwischen die Marker; Text außerhalb bleibt byte-gleich."""
+    block = nl.join([RULES_BEGIN, *rules.strip().splitlines(), RULES_END])
+    start, end = text.find(RULES_BEGIN), text.find(RULES_END)
+    if start != -1 and end > start:
+        return text[:start] + block + text[end + len(RULES_END) :]
+    if start != -1 or end != -1:
+        raise ValueError("CLAUDE.md: Heimdall-Regelmarker unvollständig, bitte manuell bereinigen")
+    if not text:
+        return block + nl
+    sep = nl if text.endswith(("\n", "\r")) else nl + nl
+    return text + sep + block + nl
+
+
+def install_claude_md(root: Path) -> bool:
+    path = root / "CLAUDE.md"
+    text = path.read_bytes().decode("utf-8") if path.exists() else ""
+    merged = merge_rules(text, rules_template(), "\r\n" if "\r\n" in text else "\n")
+    if merged == text:
+        return False
+    path.write_bytes(merged.encode("utf-8"))  # ohne Newline-Übersetzung
     return True
 
 
 def install(
-    cfg: HeimdallConfig, scope: Scope = "local", command: str = "uv run heimdall"
+    cfg: HeimdallConfig,
+    scope: Scope = "local",
+    command: str = "uv run heimdall",
+    with_claude_md: bool = False,
 ) -> InstallResult:
     name = "settings.local.json" if scope == "local" else "settings.json"
     settings_path = cfg.root / ".claude" / name
@@ -92,6 +131,7 @@ def install(
         settings_path.parent.mkdir(parents=True, exist_ok=True)
         settings_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
 
+    claude_md_changed = install_claude_md(cfg.root) if with_claude_md else False
     con = connect(cfg.db_file)  # legt .heimdall/ samt Schema an
     try:
         state = StateStore(
@@ -104,6 +144,7 @@ def install(
     return InstallResult(
         settings_path=settings_path,
         settings_changed=changed,
-        gitignore_changed=_ensure_gitignore(cfg.root),
+        gitignore_changed=_ensure_gitignore(cfg.root, scope),
         state_path=state_path,
+        claude_md_changed=claude_md_changed,
     )

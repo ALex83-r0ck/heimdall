@@ -1,0 +1,13 @@
+{
+  "name": "heimdall",
+  "owner": {
+    "name": "ALex83-r0ck"
+  },
+  "plugins": [
+    {
+      "name": "heimdall",
+      "source": "./",
+      "description": "Phase-Gate, LoopGuard, Token-Budget-Pacing und Context-Rollover für Claude Code."
+    }
+  ]
+}

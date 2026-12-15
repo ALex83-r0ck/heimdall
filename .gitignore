@@ -11,3 +11,4 @@ wheels/
 
 # Heimdall local ledger
 .heimdall/
+.claude/settings.local.json
