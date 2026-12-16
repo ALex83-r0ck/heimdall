@@ -2,19 +2,7 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
-## [Unreleased]
-
-### Neu
-
-- Nordisches Icon: Rundschild mit Eisenrand und Nieten, Hagalaz-Rune ᚺ (H für Heimdall), 16–256 px.
-- GUI-Ende-zu-Ende-Tests: die echte Kivy-App wird in 18 Schritten per Klick durchgespielt
-  (`tests/test_gui_app.py`, Marker `gui`).
-
-### Geändert
-
-- Routing-Text bei „Nur lokal“ ohne erreichbares Ollama: „Lokal gewählt, läuft aber in der Cloud …“.
-
-## [1.3.0] – 2026-12-15
+## [1.3.0] – 2026-12-16
 
 ### Neu
 
@@ -27,12 +15,17 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
   LoopGuard zurücksetzen, Abgleich entfernen, Übergabe mit Ziel/nächstem Schritt, Log kürzen,
   Sub-Agent-Rückgabe prüfen, Status und Bilanz, Projekt einrichten, `init-config`,
   Claude-Desktop-Eintrag, Verknüpfung, Ollama neu prüfen.
+- Nordisches Icon: Rundschild mit Eisenrand und Nieten, Hagalaz-Rune ᚺ (H für Heimdall), 16–256 px.
+- GUI-Ende-zu-Ende-Tests: die echte Kivy-App wird in 18 Schritten per Klick durchgespielt
+  (`tests/test_gui_app.py`, Marker `gui`).
+- Windows-CI (GitHub Actions): ruff, Format, mypy und pytest inkl. GUI-Klicktest bei jedem PR.
 
 ### Geändert
 
 - GUI und MCP öffnen auch nicht eingerichtete Ordner (globaler Modus). Gate, Review, Delegation,
   LoopGuard-Meldungen und PLAN-Lock bleiben eingerichteten Projekten vorbehalten.
 - Ohne Limit zeigen die Ringe „–“ statt eines irreführenden „0 % · Im Rahmen“.
+- Routing-Text bei „Nur lokal“ ohne erreichbares Ollama: „Lokal gewählt, läuft aber in der Cloud …“.
 
 ## [1.2.0] – 2026-12-15
 
