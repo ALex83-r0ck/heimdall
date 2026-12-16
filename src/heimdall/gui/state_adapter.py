@@ -1,4 +1,4 @@
-"""Zustands-Adapter der GUI: Snapshots und Aktionen ohne jede Kivy-Abhängigkeit.
+"""Zustands-Adapter der GUI: Snapshots und Aktionen ohne jede Qt-Abhängigkeit.
 
 Die Oberfläche zeigt nur fertige Texte aus `DashboardSnapshot` an und ruft Aktionen auf, die
 einen Ergebnistext liefern oder ValueError werfen. So ist die gesamte Logik headless testbar.
@@ -17,6 +17,7 @@ from heimdall.config import HeimdallConfig, find_root, global_dir, is_project, l
 from heimdall.db import Clock, utc_now
 from heimdall.delegate import delegate
 from heimdall.desktop import install_desktop
+from heimdall.evaluation import build_report, format_report
 from heimdall.gate import gate_text
 from heimdall.gui import projects
 from heimdall.initconfig import Fetch, init_config
@@ -409,6 +410,11 @@ class StateAdapter:
         cfg = self._config()
         with open_session(cfg) as s:
             return format_stats(Telemetry(s.con).stats(cfg.loop_threshold, s.ledger))
+
+    def evaluation(self, days: int = 7) -> str:
+        cfg = self._config()
+        known = [*projects.recent(), cfg.root]
+        return format_report(build_report(days, known, loop_threshold=cfg.loop_threshold))
 
     def status_text(self) -> str:
         return format_status(status(self._config(), self._fetch))

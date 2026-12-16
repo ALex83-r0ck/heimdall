@@ -48,7 +48,7 @@ zusammen verarbeitet jedes Ereignis doppelt; `heimdall doctor` warnt davor.
 
 - Python 3.13+, Umgebung via `uv`
 - Pydantic V2 · DuckDB · Ollama (lokale Inferenz/Embeddings)
-- UI optional: Kivy/KivyMD 2 (Extra `gui`)
+- UI optional: PySide6 + Fluent-Widgets (Extra `gui`)
 
 ## Setup
 
@@ -69,6 +69,7 @@ uv run heimdall loop record --tool Bash --error "KeyError: x"   # OK | BLOCKED (
 uv run heimdall state show         # Phase, Blocker, Schritte, Token-Budget
 uv run heimdall trim --smart log.txt  # lange Fehler-Logs lokal per Ollama verdichten (Fallback: trim)
 uv run heimdall stats              # eingesparte Tokens, Loops, Fallback-Quote, Gates
+uv run heimdall report --days 7    # Auswertung: lohnt sich Kürzen, LoopGuard, Gate, Delegation?
 uv run heimdall budget [--json]    # 5h- und Wochenkontingent, Burn-Rate, max_parallel_agents (3/1/0)
 uv run heimdall budget set --5h-used 45% --weekly-used 1.2M   # externe Sessions einrechnen
 uv run heimdall status             # Phase, Ampeln, Routing, Ollama-Rollen, Blocker
@@ -167,11 +168,12 @@ uv run heimdall gui              # oder direkt starten
 ```
 
 Die Verknüpfung startet ohne Konsolenfenster und öffnet das zuletzt genutzte Projekt. Sie zeigt auf
-die Umgebung, in der sie angelegt wurde. Ein `uv sync` ohne `--extra gui` entfernt dort Kivy; das
+die Umgebung, in der sie angelegt wurde. Ein `uv sync` ohne `--extra gui` entfernt dort Qt; das
 Symbol meldet dann, was nachzuinstallieren ist.
 
-**Kommandozentrale:** Links eine Navigationsleiste, unten ein Aktivitätsprotokoll mit allen
-Ergebnissen (Gate, Review, Delegation …), alle 2,5 s aktualisiert. Alles, was Heimdall kann, geht per
+**Kommandozentrale:** Fluent-Design wie Windows 11 (Farbschema und Akzentfarbe vom System, umschaltbar),
+links eine Navigationsleiste, Ergebnisse als kurze Meldung oben rechts und vollständig auf der Seite
+„Aktivität“; alle 2,5 s aktualisiert, Arbeit läuft im Hintergrund, die Oberfläche friert nicht ein. Alles, was Heimdall kann, geht per
 Klick – außer den Hooks, dem MCP-Server und Roh-Buchungen (`budget add`, `loop record`):
 
 | Seite | Inhalt |
@@ -180,7 +182,8 @@ Klick – außer den Hooks, dem MCP-Server und Roh-Buchungen (`budget add`, `loo
 | Budget | Verbrauch pro Stunde, Abgleich mit `/usage`, Limits, Reset und Ampel-Schwellen |
 | Lokal | Routing-Modus, Ollama-Modelle (laden, neu prüfen), Delegation, lokales Review, Modellwahl |
 | Phase | Phase setzen, PLAN.md bestätigen, Gate / nur Build, Blocker, LoopGuard, Schritte |
-| Werkzeuge | Übergabe mit Ziel/nächstem Schritt, Log kürzen, Sub-Agent-Rückgabe prüfen, Status, Bilanz |
+| Werkzeuge | Übergabe mit Ziel/nächstem Schritt, Log kürzen, Sub-Agent-Rückgabe prüfen, Auswertung, Status, Bilanz |
+| Aktivität | Ergebnisse aller Aktionen im Wortlaut, das neueste oben |
 | Einstellungen | Projekt wechseln/einrichten, `init-config`, alle Werte global oder je Projekt, Claude Desktop, Verknüpfung, Diagnose |
 
 Jeder vorhandene Ordner lässt sich öffnen. Ohne `.heimdall/` läuft er im **globalen Modus**: Budget,
@@ -191,13 +194,15 @@ liegt als `config.toml.bak` daneben, ungültige Kombinationen werden gar nicht e
 rechte Spalte zeigt, woher ein Wert stammt; gewinnt eine höhere Ebene (z. B. `pyproject.toml`),
 sagt die GUI das beim Speichern.
 
-**Monitor:** „Als Monitor andocken“ macht daraus ein schmales Fenster am rechten Bildschirmrand,
-das über anderen Fenstern bleibt. Die zuletzt genutzte Ansicht öffnet sich beim nächsten Start
+**Monitor und Infobereich:** „Als Monitor andocken“ macht daraus ein schmales Fenster am rechten
+Bildschirmrand, das über anderen Fenstern bleibt. Schließen legt Heimdall in den Infobereich der
+Taskleiste (Menü: Öffnen, Monitor, Gate, Übergabe, Beenden); von dort kommen Windows-Benachrichtigungen,
+wenn die Ampel schlechter wird, ein Rollover empfohlen ist oder ein neuer Blocker auftaucht. Die zuletzt genutzte Ansicht öffnet sich beim nächsten Start
 wieder. „Diagnose und Update“ fragt nur beim Klick die GitHub-API nach der neuesten Version; sonst
 verlässt nichts die Maschine.
 
-Unter Linux und macOS braucht das Extra die Cairo-Header (`libcairo2-dev` bzw. `brew install
-cairo pkg-config`). CLI und MCP-Server kommen ohne Kivy aus.
+Das Extra zieht PySide6 (Qt, einige hundert MB) und PySide6-Fluent-Widgets (GPLv3) nach. CLI und
+MCP-Server kommen ohne Qt aus.
 
 ## Qualitäts-Gate
 
@@ -208,11 +213,11 @@ uv run mypy
 uv run pytest
 ```
 
-`tests/test_gui_app.py` startet die echte Kivy-App (unter Linux per `xvfb-run`) und klickt sie
+`tests/test_gui_app.py` startet die echte Qt-App (ohne Display per `QT_QPA_PLATFORM=offscreen`) und klickt sie
 durch: globaler Modus, Limits speichern, Abgleich, Einrichten, Phase, Blocker, Gate, Routing,
 Werkzeuge, Projekt-Einstellung, PLAN-Bestätigung, Monitor – jeder Schritt ist ein eigener Test.
-Ohne GUI-Extra oder Display werden sie übersprungen; abwählen mit `-m "not gui"`. Screenshots des
-Endzustands: `HEIMDALL_GUI_SHOTS=<ordner> uv run pytest tests/test_gui_app.py`.
+Ohne GUI-Extra werden sie übersprungen; abwählen mit `-m "not gui"`. Screenshots aller
+Seiten: `HEIMDALL_GUI_SHOTS=<ordner> uv run pytest tests/test_gui_app.py`.
 
 ## Arbeitsweise
 

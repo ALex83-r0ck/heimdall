@@ -25,7 +25,7 @@ jobs:
         run: uv run pytest -q -rs
         env:
           HEIMDALL_GUI_SHOTS: ${{ github.workspace }}\gui-shots
-          KIVY_GL_BACKEND: angle_sdl2
+          QT_QPA_PLATFORM: offscreen
       - name: GUI-Screenshots
         if: always()
         uses: actions/upload-artifact@v4

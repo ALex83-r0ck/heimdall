@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 9 – GUI als vollständige Kommandozentrale (v1.3.0 gemergt; nordisches Icon + GUI-E2E-Tests nachgezogen; Live-Test unter Windows offen)
+Phase 10 – GUI auf PySide6 + Fluent, `heimdall report` (v1.4.0; Live-Test unter Windows offen)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -14,6 +14,7 @@ Phase 9 – GUI als vollständige Kommandozentrale (v1.3.0 gemergt; nordisches I
 - Phase 7 – GUI (State-Adapter + KivyMD-Dashboard), E2E-Harness, Release v1.1.0 (Review bestanden)
 - Phase 8 – Globaler Modus, gemeinsames Budget, v1.2.0 (gemergt, PR #2)
 - Phase 9 – GUI-Kommandozentrale: Navigationsleiste + 6 Seiten, Aktivitätsprotokoll, Einstellungs-Schreiber, globaler Modus in GUI und MCP, v1.3.0 (Selbst-Review: 1 Befund behoben)
+- Phase 10 – Qt/Fluent-GUI mit Infobereich und Benachrichtigungen, `heimdall report`, v1.4.0
 
 ## Phasenplan
 | Phase | Inhalt | Status |
@@ -28,6 +29,7 @@ Phase 9 – GUI als vollständige Kommandozentrale (v1.3.0 gemergt; nordisches I
 | 7 | KivyMD-GUI, E2E-Harness, Release v1.1.0 (Details: PLAN.md) | ✅ |
 | 8 | Globaler Modus: ein Plugin für alle Projekte (Details: PLAN.md) | ✅ |
 | 9 | GUI als vollständige Kommandozentrale, globaler Modus in GUI/MCP (Details: PLAN.md) | ✅ |
+| 10 | GUI auf PySide6 + Fluent, Auswertung `report` (Details: PLAN.md) | ✅ |
 
 ## Entscheidungen
 - CLI via argparse (keine neue Dependency); Exit-Codes: 0 ok, 1 Fehler/Build rot, 2 SKIP_REVIEW bzw. BLOCKED (passt zu Claude-Code-Hook-Semantik „exit 2 = blockieren“)
@@ -106,9 +108,10 @@ Phase 9 – GUI als vollständige Kommandozentrale (v1.3.0 gemergt; nordisches I
 - PLAN.md bestätigen (`plan.confirm`) nur nach Rückfrage; PLAN.md steht derzeit auf „verändert“ (Phase 8/9 nachgetragen) – bewusst nicht automatisch neu gelockt
 - GUI-E2E (2026-12-16): `tests/gui_scenario.py` läuft im Unterprozess (Kivy nur einmal pro Prozess), klickt echte Buttons per `dispatch("on_release")`, prüft je Schritt mit Wiederholung bis Zeitlimit; Gegenprobe mit absichtlich falsch verdrahtetem Button schlägt an. Icon per Pillow-Skript erzeugt (nicht im Repo)
 - GUI-Check unter Xvfb/Linux (Roboto): Pfeile/Häkchen fehlen dort in der Schrift; unter Windows (Segoe UI) vorhanden. Protokoll nutzt daher „OK/FEHLER“
+- Phase 10 – Qt statt Kivy (Nutzerentscheid „Weg B“): Kivy wirkte altbacken und machte Windows-Starts fragil. GUI-Tests jetzt im selben Prozess offscreen; der alte Unterprozess-Weg (`gui_scenario.py`) entfällt. Fluent-Dialoge blenden 100 ms aus, erst dann kommt `accepted` – Tests warten darauf. Qt liest `#RRGGBBAA` als `#AARRGGBB`, daher `rgba()` in Stylesheets. qfluentwidgets schreibt beim Import auf stdout → Import unter `redirect_stdout` (unter pythonw ist stdout None)
 
 ## Nächster Schritt
-Branch `claude/confident-bell-a4fagm` prüfen und mergen, unter Windows `uv sync --extra gui` + `heimdall gui` live testen (Schrift, Andocken, Verknüpfung). Plugin auf 1.3.0 (Scope `user`). Limits jetzt in der GUI unter Budget setzen (5h 4M, Woche 28M, Reset Do 16) und mit `/usage` abgleichen. Danach PLAN.md in der GUI bestätigen. Zurückgestellt: Lizenz, Linux/macOS.
+PR für v1.4.0 mergen, unter Windows `uv sync --extra gui` und `heimdall gui` live testen (Infobereich, Benachrichtigungen, Monitor, Verknüpfung neu anlegen mit `heimdall gui --shortcut`). Release v1.3.0/v1.4.0 von Hand taggen. Zurückgestellt: Lizenz (Fluent-Widgets ist GPLv3), Linux/macOS.
 
 <!-- heimdall:begin -->
 ## Heimdall (automatisch gepflegt)

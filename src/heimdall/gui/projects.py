@@ -53,3 +53,13 @@ def compact() -> bool:
 
 def set_compact(value: bool) -> None:
     _save(compact=value)
+
+
+def theme() -> str:
+    """Farbschema: auto (wie Windows), dark oder light."""
+    value = _load().get("theme")
+    return value if value in ("auto", "dark", "light") else "auto"
+
+
+def set_theme(value: str) -> None:
+    _save(theme=value)

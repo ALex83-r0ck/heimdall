@@ -197,12 +197,12 @@ def test_gui_without_extra_prints_instructions(
     assert "uv sync --extra gui" in err and "Traceback" not in err
 
 
-def test_core_never_imports_kivy() -> None:
+def test_core_never_imports_qt() -> None:
     import subprocess
 
     code = (
         "import sys, heimdall.cli, heimdall.mcp, heimdall.gui.state_adapter;"
-        "sys.exit(any(m.split('.')[0] in ('kivy', 'kivymd') for m in sys.modules))"
+        "sys.exit(any(m.split('.')[0] in ('PySide6', 'qfluentwidgets') for m in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
