@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 9 – GUI als vollständige Kommandozentrale (umgesetzt, v1.3.0; Live-Test unter Windows offen)
+Phase 9 – GUI als vollständige Kommandozentrale (v1.3.0 gemergt; nordisches Icon + GUI-E2E-Tests nachgezogen; Live-Test unter Windows offen)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -104,6 +104,7 @@ Phase 9 – GUI als vollständige Kommandozentrale (umgesetzt, v1.3.0; Live-Test
 - Budget-Limits speichert die GUI global (ein Kontingent für alle Projekte); Modell-Einstellungen auf der Lokal-Seite ebenso
 - „Projekt einrichten“ in der GUI: Hooks standardmäßig aus (kommen vom globalen Plugin, sonst doppelte Zählung), CLAUDE.md-Regeln standardmäßig an
 - PLAN.md bestätigen (`plan.confirm`) nur nach Rückfrage; PLAN.md steht derzeit auf „verändert“ (Phase 8/9 nachgetragen) – bewusst nicht automatisch neu gelockt
+- GUI-E2E (2026-12-16): `tests/gui_scenario.py` läuft im Unterprozess (Kivy nur einmal pro Prozess), klickt echte Buttons per `dispatch("on_release")`, prüft je Schritt mit Wiederholung bis Zeitlimit; Gegenprobe mit absichtlich falsch verdrahtetem Button schlägt an. Icon per Pillow-Skript erzeugt (nicht im Repo)
 - GUI-Check unter Xvfb/Linux (Roboto): Pfeile/Häkchen fehlen dort in der Schrift; unter Windows (Segoe UI) vorhanden. Protokoll nutzt daher „OK/FEHLER“
 
 ## Nächster Schritt

@@ -41,6 +41,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["gui: startet die echte Kivy-App (abwählen mit -m \"not gui\")"]
 
 [tool.mypy]
 strict = true

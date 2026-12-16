@@ -208,6 +208,12 @@ uv run mypy
 uv run pytest
 ```
 
+`tests/test_gui_app.py` startet die echte Kivy-App (unter Linux per `xvfb-run`) und klickt sie
+durch: globaler Modus, Limits speichern, Abgleich, Einrichten, Phase, Blocker, Gate, Routing,
+Werkzeuge, Projekt-Einstellung, PLAN-Bestätigung, Monitor – jeder Schritt ist ein eigener Test.
+Ohne GUI-Extra oder Display werden sie übersprungen; abwählen mit `-m "not gui"`. Screenshots des
+Endzustands: `HEIMDALL_GUI_SHOTS=<ordner> uv run pytest tests/test_gui_app.py`.
+
 ## Arbeitsweise
 
 - Agenten-/Orchestrator-Regeln: [`CLAUDE.md`](CLAUDE.md)
