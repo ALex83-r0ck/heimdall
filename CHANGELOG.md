@@ -2,6 +2,18 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
+## [Unreleased]
+
+### Neu
+
+- Nordisches Icon: Rundschild mit Eisenrand und Nieten, Hagalaz-Rune ᚺ (H für Heimdall), 16–256 px.
+- GUI-Ende-zu-Ende-Tests: die echte Kivy-App wird in 18 Schritten per Klick durchgespielt
+  (`tests/test_gui_app.py`, Marker `gui`).
+
+### Geändert
+
+- Routing-Text bei „Nur lokal“ ohne erreichbares Ollama: „Lokal gewählt, läuft aber in der Cloud …“.
+
 ## [1.3.0] – 2026-12-15
 
 ### Neu

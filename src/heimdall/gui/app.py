@@ -436,6 +436,8 @@ class HeimdallApp(MDApp):
         self.mode = snap.routing_mode
         target = "lokal" if snap.routing.target == "local" else "in der Cloud"
         self.routing = f"Läuft {target} ({snap.routing.reason})"
+        if snap.routing_mode == "local_only" and snap.routing.target != "local":
+            self.routing = f"Lokal gewählt, läuft aber in der Cloud: {snap.routing.reason}"
         if snap.cooldown_s:
             self.routing += f" · Ollama-Pause noch {snap.cooldown_s} s"
         self.savings = (
