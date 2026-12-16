@@ -90,3 +90,21 @@ Offen aus Phase 8: GUI und MCP arbeiten nur mit eingerichteten Projekten.
 - Jede CLI-Funktion außer `hook`, `mcp` und den Roh-Buchungen (`budget add/estimate`, `loop record`)
   ist aus der GUI erreichbar
 - GUI startet unter Xvfb ohne Fehler; ruff, ruff format, mypy und pytest grün
+
+## Phase 10 – GUI auf PySide6 + Fluent, Auswertung
+
+Nutzerwunsch (2026-12-16): Die Kivy-Oberfläche wirkt altbacken und startet unter Windows nicht mehr
+zuverlässig; Ziel ist eine moderne Windows-Oberfläche. Entscheidung: PySide6 + PySide6-Fluent-Widgets
+(Stack-Regel in CLAUDE.md angepasst). Zusätzlich: Auswertung, ob sich die Heimdall-Mechanismen lohnen.
+
+### Arbeitspakete
+1. `heimdall report`: Nutzung und Wirkung (Kürzung, LoopGuard, Gate, Delegation, Rollover) mit festen
+   Schwellen, nur lesend
+2. Qt-App mit allen Funktionen aus Phase 9, Hintergrund-Threads, Fluent-Dialoge, Monitor
+3. Infobereich mit Menü und Windows-Benachrichtigungen (Ampel schlechter, Rollover, neuer Blocker)
+4. GUI-Klicktests offscreen im selben Prozess, CI ohne Kivy-Umgebungsvariablen
+
+### Akzeptanzkriterien
+- Der Kern (CLI, MCP, Adapter) importiert nie Qt
+- Alle 18 Klickschritte grün unter `QT_QPA_PLATFORM=offscreen`; ruff, ruff format, mypy, pytest grün
+- Windows-CI grün

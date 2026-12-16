@@ -1,4 +1,4 @@
-"""Optionale KivyMD-Oberfläche (`uv sync --extra gui`). Dieses Paket importiert Kivy nie direkt."""
+"""Optionale Qt-Oberfläche (PySide6 + Fluent, `uv sync --extra gui`). Importiert Qt nie direkt."""
 
 from importlib.util import find_spec
 from pathlib import Path
@@ -12,7 +12,7 @@ MISSING_EXTRA = (
 
 
 def available() -> bool:
-    return all(find_spec(name) is not None for name in ("kivy", "kivymd"))
+    return all(find_spec(name) is not None for name in ("PySide6", "qfluentwidgets"))
 
 
 def launch(root: Path | None = None) -> None:

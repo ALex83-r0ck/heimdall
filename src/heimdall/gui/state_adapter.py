@@ -1,4 +1,4 @@
-"""Zustands-Adapter der GUI: Snapshots und Aktionen ohne jede Kivy-Abhängigkeit.
+"""Zustands-Adapter der GUI: Snapshots und Aktionen ohne jede Qt-Abhängigkeit.
 
 Die Oberfläche zeigt nur fertige Texte aus `DashboardSnapshot` an und ruft Aktionen auf, die
 einen Ergebnistext liefern oder ValueError werfen. So ist die gesamte Logik headless testbar.

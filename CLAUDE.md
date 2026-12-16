@@ -11,7 +11,7 @@ Halte dich strikt an diesen Stack. Führe **keine** ungefragten neuen Frameworks
 - **Datenvalidierung & Schemata:** Pydantic V2 (`BaseModel`, strikte Typisierung)
 - **Persistenz / State / Vektor- & Metadaten:** DuckDB (lokale Embedded-DB, kein externes Postgres/Chroma)
 - **Lokale Inferenz & Embeddings:** Ollama (für lokale Triage, Vorfilterung und Embeddings; sensible Tier-0-Daten verlassen niemals die lokale Maschine)
-- **UI / Desktop (falls erforderlich):** Kivy / KivyMD oder schlankes CLI/TUI – kein `.NET`, kein Electron
+- **UI / Desktop (falls erforderlich):** PySide6 + PySide6-Fluent-Widgets (Fluent-Design, optionales Extra `gui`) oder schlankes CLI/TUI – kein `.NET`, kein Electron
 - **Testing & Qualitätssicherung:**
   - Tests: `uv run pytest`
   - Linter & Formatter: `uv run ruff check .` und `uv run ruff format --check .`

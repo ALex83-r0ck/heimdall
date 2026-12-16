@@ -147,7 +147,7 @@ def _parser() -> argparse.ArgumentParser:
     rv.add_argument("--local", action="store_true", required=True, help="auf Ollama ausführen")
     rv.add_argument("--base", help="Git-Referenz für den Diff (Default aus Config)")
     sub.add_parser("mcp", help="MCP-Server über stdio (Claude Desktop)")
-    gu = sub.add_parser("gui", help="KivyMD-Kommandozentrale (Extra: `uv sync --extra gui`)")
+    gu = sub.add_parser("gui", help="Fluent-Kommandozentrale (Extra: `uv sync --extra gui`)")
     gu.add_argument(
         "--shortcut",
         action="store_true",

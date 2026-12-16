@@ -2,6 +2,24 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
+## [1.4.0] – 2026-12-16
+
+### Geändert
+
+- **GUI neu mit PySide6 und Fluent-Widgets** statt Kivy/KivyMD: Windows-11-Optik mit System-Farbschema
+  und Akzentfarbe, Meldungen oben rechts, eigene Seite „Aktivität“, Arbeit im Hintergrund-Thread.
+  Alle Funktionen aus 1.3.0 bleiben erhalten.
+- Extra `gui` installiert jetzt `pyside6-fluent-widgets` (zieht PySide6 nach); Kivy entfällt.
+- GUI-Klicktests laufen im selben Prozess mit `QT_QPA_PLATFORM=offscreen`, ohne Xvfb.
+
+### Neu
+
+- **Infobereich der Taskleiste:** Schließen legt Heimdall dorthin; Windows-Benachrichtigung, wenn die
+  Ampel schlechter wird, ein Rollover empfohlen ist oder ein neuer Blocker auftaucht.
+- Farbschema wählbar (wie Windows, dunkel, hell); wird gemerkt.
+- **`heimdall report`:** Auswertung der letzten Tage mit festen Schwellen – lohnt sich Log-Kürzung,
+  LoopGuard, Phase-Gate, lokale Delegation? Auch in der GUI unter Werkzeuge.
+
 ## [1.3.0] – 2026-12-16
 
 ### Neu
