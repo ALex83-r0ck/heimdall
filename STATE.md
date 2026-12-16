@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 10 – GUI auf PySide6 + Fluent, `heimdall report` (v1.4.0; Live-Test unter Windows offen)
+Phase 10 – GUI auf PySide6 + Fluent, `heimdall report`, Updates aus der GUI (v1.5.0; Live-Test unter Windows offen)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -14,7 +14,7 @@ Phase 10 – GUI auf PySide6 + Fluent, `heimdall report` (v1.4.0; Live-Test unte
 - Phase 7 – GUI (State-Adapter + KivyMD-Dashboard), E2E-Harness, Release v1.1.0 (Review bestanden)
 - Phase 8 – Globaler Modus, gemeinsames Budget, v1.2.0 (gemergt, PR #2)
 - Phase 9 – GUI-Kommandozentrale: Navigationsleiste + 6 Seiten, Aktivitätsprotokoll, Einstellungs-Schreiber, globaler Modus in GUI und MCP, v1.3.0 (Selbst-Review: 1 Befund behoben)
-- Phase 10 – Qt/Fluent-GUI mit Infobereich und Benachrichtigungen, `heimdall report`, v1.4.0
+- Phase 10 – Qt/Fluent-GUI mit Infobereich und Benachrichtigungen, `heimdall report`, v1.4.0; Updates aus der GUI, v1.5.0
 
 ## Phasenplan
 | Phase | Inhalt | Status |
@@ -109,6 +109,7 @@ Phase 10 – GUI auf PySide6 + Fluent, `heimdall report` (v1.4.0; Live-Test unte
 - GUI-E2E (2026-12-16): `tests/gui_scenario.py` läuft im Unterprozess (Kivy nur einmal pro Prozess), klickt echte Buttons per `dispatch("on_release")`, prüft je Schritt mit Wiederholung bis Zeitlimit; Gegenprobe mit absichtlich falsch verdrahtetem Button schlägt an. Icon per Pillow-Skript erzeugt (nicht im Repo)
 - GUI-Check unter Xvfb/Linux (Roboto): Pfeile/Häkchen fehlen dort in der Schrift; unter Windows (Segoe UI) vorhanden. Protokoll nutzt daher „OK/FEHLER“
 - Phase 10 – Qt statt Kivy (Nutzerentscheid „Weg B“): Kivy wirkte altbacken und machte Windows-Starts fragil. GUI-Tests jetzt im selben Prozess offscreen; der alte Unterprozess-Weg (`gui_scenario.py`) entfällt. Fluent-Dialoge blenden 100 ms aus, erst dann kommt `accepted` – Tests warten darauf. Qt liest `#RRGGBBAA` als `#AARRGGBB`, daher `rgba()` in Stylesheets. qfluentwidgets schreibt beim Import auf stdout → Import unter `redirect_stdout` (unter pythonw ist stdout None)
+- Updates (v1.5.0): Vergleich mit `main` statt mit Releases (es gab keine, daher kam nie eine Meldung). Unter Windows sperrt die laufende GUI ihre DLLs – deshalb aktualisiert ein losgelöster Helfer (Basis-Python, `-I`, importiert nichts aus Heimdall) erst nach dem Beenden und startet neu; Ergebnis über `~/.heimdall/update-result.json`. Aktualisiert wird nur auf Klick, geprüft beim Start (abschaltbar)
 
 ## Nächster Schritt
 PR für v1.4.0 mergen, unter Windows `uv sync --extra gui` und `heimdall gui` live testen (Infobereich, Benachrichtigungen, Monitor, Verknüpfung neu anlegen mit `heimdall gui --shortcut`). Release v1.3.0/v1.4.0 von Hand taggen. Zurückgestellt: Lizenz (Fluent-Widgets ist GPLv3), Linux/macOS.

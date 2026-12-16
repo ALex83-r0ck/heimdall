@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from heimdall import gui
+from heimdall import gui, updater
 from heimdall.cli import main
 from heimdall.config import HeimdallConfig
 from heimdall.gui import __main__ as gui_main
@@ -15,7 +15,6 @@ from heimdall.gui import projects, shortcut
 from heimdall.gui.state_adapter import StateAdapter, countdown
 from heimdall.models import LoopEvent
 from heimdall.service import open_session
-from heimdall.updates import update_status
 from tests.conftest import FakeClock
 from tests.fakes import CODER, FakeOllama, edit, make_project, offline, tags
 
@@ -171,15 +170,11 @@ def test_switch_project(cfg: HeimdallConfig, tmp_path_factory: pytest.TempPathFa
 
 
 def test_doctor_and_update(cfg: HeimdallConfig) -> None:
-    text = _adapter(cfg, releases=lambda u, t: {"tag_name": "v99.0.0"}).doctor_and_update()
-    assert "Doctor:" in text and "Update v99.0.0 verfügbar" in text
-
-
-def test_update_status() -> None:
-    assert "aktuell" in update_status("1.1.0", lambda u, t: {"tag_name": "v1.1.0"})
-    assert "aktuell" in update_status("1.10.0", lambda u, t: {"tag_name": "v1.9.0"})
-    assert "nicht möglich" in update_status("1.1.0", offline)
-    assert "nicht möglich" in update_status("1.1.0", lambda u, t: {})
+    info = updater.UpdateInfo(
+        updater.Install("tool", cfg.root), "1.4.0", "9.0.0", 0, True, "Heimdall 1.4.0: neu"
+    )
+    text = _adapter(cfg, update_check=lambda: info).doctor_and_update()
+    assert "Doctor:" in text and "Heimdall 1.4.0: neu" in text
 
 
 def test_countdown() -> None:

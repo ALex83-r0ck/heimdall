@@ -63,3 +63,12 @@ def theme() -> str:
 
 def set_theme(value: str) -> None:
     _save(theme=value)
+
+
+def update_check() -> bool:
+    """Beim Start nach Updates suchen? Standard: ja."""
+    return _load().get("update_check") is not False
+
+
+def set_update_check(value: bool) -> None:
+    _save(update_check=value)

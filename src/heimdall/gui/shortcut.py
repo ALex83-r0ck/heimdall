@@ -27,10 +27,10 @@ foreach ($folder in 'Desktop', 'Programs') {
 """
 
 
-def create_shortcuts() -> list[str]:
-    """Legt die Verknüpfungen an (vorhandene werden ersetzt) und liefert ihre Pfade."""
+def launch_command() -> list[str]:
+    """Startbefehl der GUI ohne Konsolenfenster (Verknüpfung, Neustart nach Update)."""
     if sys.platform != "win32":
-        raise ValueError("Verknüpfungen gibt es nur unter Windows; sonst `heimdall gui` nutzen")
+        return [sys.executable, "-m", "heimdall.gui"]
     # Der pythonw-Starter einer venv ruft je nach Python-Version python.exe auf und öffnet damit
     # ein Terminal. Deshalb direkt das Basis-Python, das die Pakete der venv einbindet.
     python = Path(sys.base_prefix) / "pythonw.exe"
@@ -43,9 +43,17 @@ def create_shortcuts() -> list[str]:
         f"import site; site.addsitedir(r'{packages}'); "
         "from heimdall.gui.__main__ import main; raise SystemExit(main())"
     )
+    return [str(python), "-I", "-c", code]
+
+
+def create_shortcuts() -> list[str]:
+    """Legt die Verknüpfungen an (vorhandene werden ersetzt) und liefert ihre Pfade."""
+    if sys.platform != "win32":
+        raise ValueError("Verknüpfungen gibt es nur unter Windows; sonst `heimdall gui` nutzen")
+    python, _isolated, _c, code = launch_command()
     env = {
         **os.environ,
-        "HEIMDALL_LINK_TARGET": str(python),
+        "HEIMDALL_LINK_TARGET": python,
         "HEIMDALL_LINK_ARGS": f'-I -c "{code}"',
         "HEIMDALL_LINK_ICON": str(files("heimdall.gui").joinpath("heimdall.ico")),
     }

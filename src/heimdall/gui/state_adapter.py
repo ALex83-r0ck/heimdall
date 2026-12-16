@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from heimdall import __version__, contract, doctor, plan, settings
+from heimdall import contract, doctor, plan, settings, updater
 from heimdall.config import HeimdallConfig, find_root, global_dir, is_project, load_config
 from heimdall.db import Clock, utc_now
 from heimdall.delegate import delegate
@@ -49,7 +49,6 @@ from heimdall.smart import Compressor, Transport, http_post_json
 from heimdall.state import LEVEL_LABEL, StateStore, format_tokens, local_label, parse_amount
 from heimdall.telemetry import Telemetry, format_stats
 from heimdall.transcript import latest_context
-from heimdall.updates import update_status
 
 NO_PROJECT = "Kein Projekt gewählt – bitte „Projekt wechseln“"
 NEEDS_SETUP = (
@@ -148,13 +147,13 @@ class StateAdapter:
         fetch: Fetch | None = None,
         transport: Transport = http_post_json,
         puller: Puller | None = None,
-        releases: Fetch | None = None,
+        update_check: Callable[[], updater.UpdateInfo] = updater.check,
         clock: Clock = utc_now,
     ) -> None:
         self._fetch = fetch
         self._transport = transport
         self._puller = puller
-        self._releases = releases
+        self._update_check = update_check
         self._clock = clock
         self._models: tuple[float, set[str] | None] | None = None
         self._root = check_project(root) if root is not None else None
@@ -365,13 +364,26 @@ class StateAdapter:
         return [path for path in projects.recent() if path != self._root]
 
     def doctor_and_update(self) -> str:
-        """Fragt GitHub nach der neuesten Version; nur auf Klick, nie automatisch."""
+        """Diagnose plus Update-Prüfung (fragt nur GitHub bzw. `git fetch`)."""
         if self._root is None:
             raise ValueError(NO_PROJECT)
         report = doctor.run(self._root, self._fetch)
         warnings = [f"{f.check}: {f.message}" for f in report.findings if f.level == "WARN"]
         health = "Doctor: alles OK" if report.ok else "Doctor: " + "; ".join(warnings)
-        return f"{health}\n{update_status(__version__, self._releases)}"
+        return f"{health}\n{self.check_update().text}"
+
+    def check_update(self) -> updater.UpdateInfo:
+        return self._update_check()
+
+    @staticmethod
+    def start_update(info: updater.UpdateInfo) -> str:
+        """Startet den Helfer; danach muss sich die GUI beenden, damit er loslegen kann."""
+        if not info.available:
+            raise ValueError(info.text)
+        from heimdall.gui.shortcut import launch_command
+
+        updater.start(info.install, launch_command())
+        return "Update läuft – Heimdall startet danach von selbst neu"
 
     # --- Phase & Zustand ------------------------------------------------------------------
 

@@ -197,9 +197,15 @@ sagt die GUI das beim Speichern.
 **Monitor und Infobereich:** „Als Monitor andocken“ macht daraus ein schmales Fenster am rechten
 Bildschirmrand, das über anderen Fenstern bleibt. Schließen legt Heimdall in den Infobereich der
 Taskleiste (Menü: Öffnen, Monitor, Gate, Übergabe, Beenden); von dort kommen Windows-Benachrichtigungen,
-wenn die Ampel schlechter wird, ein Rollover empfohlen ist oder ein neuer Blocker auftaucht. Die zuletzt genutzte Ansicht öffnet sich beim nächsten Start
-wieder. „Diagnose und Update“ fragt nur beim Klick die GitHub-API nach der neuesten Version; sonst
-verlässt nichts die Maschine.
+wenn die Ampel schlechter wird, ein Rollover empfohlen ist oder ein neuer Blocker auftaucht. Die zuletzt genutzte Ansicht öffnet
+sich beim nächsten Start wieder.
+
+**Updates aus der GUI:** Unter Einstellungen → Updates (und beim Start, abschaltbar) prüft Heimdall
+bei GitHub, ob es Neues gibt; im Infobereich kommt dann eine Meldung. „Jetzt aktualisieren“ schließt
+die GUI, führt im Hintergrund `git pull --ff-only` + `uv sync --extra gui` (Git-Checkout) bzw.
+`uv tool install --force …` (uv-Tool) aus und startet Heimdall neu; das Protokoll steht danach unter
+Aktivität. Dafür müssen `uv` (und beim Checkout `git`) im PATH liegen. Außer dieser Prüfung verlässt
+nichts die Maschine.
 
 Das Extra zieht PySide6 (Qt, einige hundert MB) und PySide6-Fluent-Widgets (GPLv3) nach. CLI und
 MCP-Server kommen ohne Qt aus.

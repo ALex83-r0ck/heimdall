@@ -103,6 +103,8 @@ zuverlässig; Ziel ist eine moderne Windows-Oberfläche. Entscheidung: PySide6 +
 2. Qt-App mit allen Funktionen aus Phase 9, Hintergrund-Threads, Fluent-Dialoge, Monitor
 3. Infobereich mit Menü und Windows-Benachrichtigungen (Ampel schlechter, Rollover, neuer Blocker)
 4. GUI-Klicktests offscreen im selben Prozess, CI ohne Kivy-Umgebungsvariablen
+5. Updates aus der GUI (Nachtrag 2026-12-16): prüfen gegen `main`, auf Klick aktualisieren und neu
+   starten, ohne Terminal
 
 ### Akzeptanzkriterien
 - Der Kern (CLI, MCP, Adapter) importiert nie Qt

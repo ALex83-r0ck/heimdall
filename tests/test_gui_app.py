@@ -39,6 +39,7 @@ STEPS = [
     "project_setting",
     "confirm_plan",
     "monitor_view",
+    "update_offer",
     "no_unexpected_errors",
 ]
 PAGES = ("overview", "budget", "local", "phase", "tools", "activity", "settings")
@@ -71,7 +72,12 @@ def _scenario(work: Path, shots: Path | None) -> dict[str, dict[str, Any]]:  # n
     before = sorted(p.name for p in root.iterdir())
     projects.set_compact(False)
     create_app()
-    win = HeimdallWindow(StateAdapter(root), tray=False)
+    from heimdall import updater
+
+    offer = updater.UpdateInfo(
+        updater.Install("tool", work), "1.4.0", "9.9.9", 0, True, "Heimdall 1.4.0: 9.9.9 da"
+    )
+    win = HeimdallWindow(StateAdapter(root, update_check=lambda: offer), tray=False)
     win.show()
 
     def pump(seconds: float = 0.05) -> None:
@@ -270,6 +276,18 @@ def _scenario(work: Path, shots: Path | None) -> dict[str, dict[str, Any]]:  # n
         win.set_compact(False)
         assert win.isVisible() and not win.monitor.isVisible()
 
+    def update() -> None:
+        assert not win.update_button.isEnabled()
+        click("settings", "Nach Updates suchen")
+
+    def update_ok() -> None:
+        assert win.update_button.isEnabled() and win.update_bar is not None
+        assert win.update_label.text() == "Heimdall 1.4.0: 9.9.9 da"
+        win.update_button.click()  # nur der Rückfrage-Dialog, kein echtes Update
+        assert win.dialog is not None and win.dialog.isVisible()
+        win.dialog.cancelButton.click()
+        pump(0.3)
+
     def no_errors_ok() -> None:
         assert ">FEHLER<" not in "".join(win.activity), win.activity[:3]
 
@@ -291,6 +309,7 @@ def _scenario(work: Path, shots: Path | None) -> dict[str, dict[str, Any]]:  # n
         (project_setting, project_setting_ok, 10),
         (plan, plan_ok, 10),
         (monitor, monitor_ok, 5),
+        (update, update_ok, 10),
         (nothing, no_errors_ok, 5),
     ]
     assert len(plan_steps) == len(STEPS)
