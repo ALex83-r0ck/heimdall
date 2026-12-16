@@ -376,6 +376,12 @@ class StateAdapter:
         return self._update_check()
 
     @staticmethod
+    def plugin_hint() -> str:
+        """Leer, wenn die Plugin-Kopie von Claude Code zur laufenden Version passt."""
+        finding = doctor.check_plugin_version()
+        return "" if finding.level is doctor.Level.OK else f"{finding.message}. {finding.fix}"
+
+    @staticmethod
     def start_update(info: updater.UpdateInfo) -> str:
         """Startet den Helfer; danach muss sich die GUI beenden, damit er loslegen kann."""
         if not info.available:

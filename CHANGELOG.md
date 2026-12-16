@@ -2,6 +2,18 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
+## [1.5.1] – 2026-12-16
+
+### Behoben
+
+- Das GUI-Update erneuerte nur den Checkout, nicht die Plugin-Kopie, mit der Claude Code die Hooks
+  ausführt – die Hooks liefen unbemerkt alt weiter. `heimdall doctor` und die GUI (Updates, nach
+  einem Update) melden jetzt ein veraltetes Plugin und sagen, wie es aktualisiert wird.
+- Scheitert ein Update an einer gesperrten Datei (z. B. MCP-Server von Claude Desktop läuft), nennt
+  die GUI die Ursache statt nur „fehlgeschlagen“.
+- Meldungen, während Heimdall nur im Infobereich läuft, kommen als Windows-Benachrichtigung statt
+  unsichtbar in einem versteckten Fenster.
+
 ## [1.5.0] – 2026-12-16
 
 ### Neu

@@ -109,6 +109,7 @@ def test_cli_json_output(project: Path, capsys: pytest.CaptureFixture[str]) -> N
         "config",
         "ollama",
         "hooks",
+        "plugin",
         "db",
         "budget",
         "state",
@@ -144,3 +145,18 @@ def test_db_check_is_read_only_and_reports_missing_tables(project: Path) -> None
     tables = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
     con.close()
     assert tables == {"loop_events"}  # doctor hat nichts angelegt
+
+
+def _plugin(home: Path, folder: str, version: str) -> None:
+    path = home / ".claude" / "plugins" / folder / ".claude-plugin" / "plugin.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"name": "heimdall", "version": version}), encoding="utf-8")
+
+
+def test_plugin_version(tmp_path: Path) -> None:
+    assert doctor.check_plugin_version(tmp_path, "1.5.0").level is Level.OK  # kein Plugin
+    _plugin(tmp_path, "cache/heimdall/heimdall/1.3.0", "1.3.0")
+    old = doctor.check_plugin_version(tmp_path, "1.5.0")
+    assert old.level is Level.WARN and "1.3.0" in old.message and "/plugin" in (old.fix or "")
+    _plugin(tmp_path, "cache/heimdall/heimdall/1.10.0", "1.10.0")
+    assert doctor.check_plugin_version(tmp_path, "1.5.0").level is Level.OK  # numerisch, nicht Text

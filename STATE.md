@@ -1,7 +1,7 @@
 # STATE
 
 ## Aktuelle Phase
-Phase 10 – GUI auf PySide6 + Fluent, `heimdall report`, Updates aus der GUI (v1.5.0; Live-Test unter Windows offen)
+Phase 10 – GUI auf PySide6 + Fluent, `heimdall report`, Updates aus der GUI (v1.5.1, Review durch; Live-Test unter Windows offen)
 
 ## Abgeschlossen
 - Phase 0 – Bootstrap: uv-Projekt (`src/heimdall`), ruff/pytest/mypy, CLAUDE.md, README
@@ -110,6 +110,7 @@ Phase 10 – GUI auf PySide6 + Fluent, `heimdall report`, Updates aus der GUI (v
 - GUI-Check unter Xvfb/Linux (Roboto): Pfeile/Häkchen fehlen dort in der Schrift; unter Windows (Segoe UI) vorhanden. Protokoll nutzt daher „OK/FEHLER“
 - Phase 10 – Qt statt Kivy (Nutzerentscheid „Weg B“): Kivy wirkte altbacken und machte Windows-Starts fragil. GUI-Tests jetzt im selben Prozess offscreen; der alte Unterprozess-Weg (`gui_scenario.py`) entfällt. Fluent-Dialoge blenden 100 ms aus, erst dann kommt `accepted` – Tests warten darauf. Qt liest `#RRGGBBAA` als `#AARRGGBB`, daher `rgba()` in Stylesheets. qfluentwidgets schreibt beim Import auf stdout → Import unter `redirect_stdout` (unter pythonw ist stdout None)
 - Updates (v1.5.0): Vergleich mit `main` statt mit Releases (es gab keine, daher kam nie eine Meldung). Unter Windows sperrt die laufende GUI ihre DLLs – deshalb aktualisiert ein losgelöster Helfer (Basis-Python, `-I`, importiert nichts aus Heimdall) erst nach dem Beenden und startet neu; Ergebnis über `~/.heimdall/update-result.json`. Aktualisiert wird nur auf Klick, geprüft beim Start (abschaltbar)
+- Phase-10-Review (v1.5.1): Plugin-Kopie unter `~/.claude/plugins` wird vom GUI-Update nicht erfasst → doctor-Check `plugin` + Hinweis in der GUI; Sperr-Hinweis bei fehlgeschlagenem Update; Meldungen im Infobereich als Windows-Benachrichtigung
 
 ## Nächster Schritt
 PR für v1.4.0 mergen, unter Windows `uv sync --extra gui` und `heimdall gui` live testen (Infobereich, Benachrichtigungen, Monitor, Verknüpfung neu anlegen mit `heimdall gui --shortcut`). Release v1.3.0/v1.4.0 von Hand taggen. Zurückgestellt: Lizenz (Fluent-Widgets ist GPLv3), Linux/macOS.
