@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Abhängigkeiten (inkl. GUI)
+        run: uv sync --extra gui --locked
+      - name: Ruff
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Mypy
+        run: uv run mypy .
+      - name: Pytest (inkl. GUI-Klicktest)
+        run: uv run pytest -q -rs
+        env:
+          HEIMDALL_GUI_SHOTS: ${{ github.workspace }}\gui-shots
+          KIVY_GL_BACKEND: angle_sdl2
+      - name: GUI-Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-screenshots
+          path: gui-shots
+          if-no-files-found: ignore
