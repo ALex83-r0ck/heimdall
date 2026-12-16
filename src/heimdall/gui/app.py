@@ -706,6 +706,9 @@ class HeimdallApp(MDApp):
     def do_status(self) -> None:
         self.run_action("Gesamtstatus", self.adapter.status_text)
 
+    def do_evaluation(self) -> None:
+        self.run_action("Auswertung", self.adapter.evaluation)
+
     def do_stats(self) -> None:
         self.run_action("Bilanz", self.adapter.stats)
 

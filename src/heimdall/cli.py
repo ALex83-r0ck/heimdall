@@ -18,6 +18,7 @@ from heimdall.config import TOKEN_KINDS, HeimdallConfig, find_root, load_config
 from heimdall.db import connect, utc_now
 from heimdall.delegate import delegate
 from heimdall.desktop import install_desktop
+from heimdall.evaluation import build_report, format_report
 from heimdall.gate import (
     GateError,
     build_gate,
@@ -91,6 +92,8 @@ def _parser() -> argparse.ArgumentParser:
         "--smart", action="store_true", help="Lange Fehler-Logs lokal per Ollama verdichten"
     )
     sub.add_parser("stats", help="Bilanz: eingesparte Tokens, Loops, Fallbacks, Gates")
+    rp = sub.add_parser("report", help="Auswertung: lohnt sich Heimdall? (alle Projekte, Zeitraum)")
+    rp.add_argument("--days", type=int, default=7, help="Zeitraum in Tagen (Default 7)")
 
     loop = sub.add_parser("loop", help="LoopGuard").add_subparsers(dest="loop_cmd", required=True)
     rec = loop.add_parser("record", help="Event erfassen → OK | BLOCKED")
@@ -440,6 +443,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_trim(args, cfg)
         if args.cmd == "gui":
             return _run_gui(args, cfg)
+        if args.cmd == "report":
+            known = [*projects.recent(), cfg.root]
+            rep_ = build_report(args.days, known, loop_threshold=cfg.loop_threshold)
+            _emit(args, rep_, format_report(rep_))
+            return 0
         if args.cmd == "status":
             rep = status(cfg)
             _emit(args, rep, format_status(rep))

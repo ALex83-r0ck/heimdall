@@ -890,6 +890,11 @@
                         icon: "chart-box-outline"
                         label: "Bilanz und Statistik"
                         on_release: app.do_stats()
+                    Btn:
+                        icon: "scale-balance"
+                        label: "Auswertung (7 Tage)"
+                        primary: True
+                        on_release: app.do_evaluation()
 
 <SettingsPage@Screen>:
     name: "settings"
