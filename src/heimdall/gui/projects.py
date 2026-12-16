@@ -5,8 +5,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-from heimdall.config import is_project
-
 MAX_PROJECTS = 6
 
 
@@ -40,7 +38,7 @@ def recent() -> list[Path]:
     if not isinstance(names, list):
         return []
     paths = [Path(name) for name in names if isinstance(name, str)]
-    return [path for path in paths if is_project(path)]
+    return [path for path in paths if path.is_dir()]  # auch globaler Modus ohne .heimdall/
 
 
 def remember(root: Path) -> None:

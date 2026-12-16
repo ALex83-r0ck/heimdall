@@ -65,3 +65,28 @@ zur Claude-Instanz. Kein Einrichten pro Projekt, keine ungefragten Dateien in Pr
 
 ### Nicht Teil der Phase
 - Linux/macOS-Tests und Lizenz (vom Nutzer zurückgestellt)
+
+## Phase 9 – GUI als vollständige Kommandozentrale (inkl. Rest aus Phase 8)
+
+Nutzerwunsch (2026-12-15): Die GUI soll besser werden und alles steuern können, was Heimdall angeht.
+Offen aus Phase 8: GUI und MCP arbeiten nur mit eingerichteten Projekten.
+
+### Arbeitspakete
+1. Globaler Modus in GUI und MCP: jeder vorhandene Ordner lässt sich öffnen; Gate, Review, Delegation,
+   LoopGuard, Phase/Blocker und PLAN-Lock nur in eingerichteten Projekten (klare Meldung statt Fehler)
+2. Einstellungen ohne Texteditor: Limits, Reset, Schwellen, Agenten, Ollama-Modelle, Gate-Schwelle,
+   Cache – wahlweise global oder nur für das Projekt; Kommentare der Datei bleiben erhalten, Backup,
+   nie ungültig schreiben, Hinweis wenn eine höhere Ebene den Wert überschreibt
+3. Alle CLI-Funktionen im Adapter: Phase/Schritt/Blocker, Build-only-Gate, Status, Statistik,
+   Übergabe mit Ziel/Nächstem Schritt, LoopGuard zurücksetzen, Kalibrierung entfernen, Projekt
+   einrichten (inkl. CLAUDE.md-Regeln), init-config (global/Projekt, Auto-Modell), Claude-Desktop-MCP,
+   Desktop-Verknüpfung, Log kürzen, Sub-Agent-Rückgabe prüfen, PLAN.md neu bestätigen
+4. Neues Layout: Navigationsleiste (Übersicht, Budget, Lokal, Phase, Werkzeuge, Einstellungen),
+   Aktivitätsprotokoll statt einzeiliger Ausgabe, ehrliche Anzeige ohne Limit, Monitor bleibt
+
+### Akzeptanzkriterien
+- Adapter und Einstellungs-Schreiber sind headless getestet (globaler Ordner, Rangfolge, Kommentare)
+- Nicht eingerichteter Ordner: GUI und MCP liefern Budget/Status, legen dort keine Datei an
+- Jede CLI-Funktion außer `hook`, `mcp` und den Roh-Buchungen (`budget add/estimate`, `loop record`)
+  ist aus der GUI erreichbar
+- GUI startet unter Xvfb ohne Fehler; ruff, ruff format, mypy und pytest grün

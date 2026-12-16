@@ -170,15 +170,31 @@ Die Verknüpfung startet ohne Konsolenfenster und öffnet das zuletzt genutzte P
 die Umgebung, in der sie angelegt wurde. Ein `uv sync` ohne `--extra gui` entfernt dort Kivy; das
 Symbol meldet dann, was nachzuinstallieren ist.
 
-**Dashboard:** Ringe für 5-Stunden-Fenster, Woche und Kontext, Verbrauch pro Stunde, Routing mit
-Modellstatus sowie Phase, Gate und Blocker, alle 2,5 s aktualisiert. **Monitor:** „Andocken“ macht
-daraus ein schmales Fenster am rechten Bildschirmrand, das über anderen Fenstern bleibt. Die
-zuletzt genutzte Ansicht öffnet sich beim nächsten Start wieder.
+**Kommandozentrale:** Links eine Navigationsleiste, unten ein Aktivitätsprotokoll mit allen
+Ergebnissen (Gate, Review, Delegation …), alle 2,5 s aktualisiert. Alles, was Heimdall kann, geht per
+Klick – außer den Hooks, dem MCP-Server und Roh-Buchungen (`budget add`, `loop record`):
 
- Budget kalibrieren, Modus umschalten, Gate und lokales Review starten,
-Aufgaben lokal delegieren, Modelle laden und den Handoff in die Zwischenablage kopieren geht direkt per Klick. Aktionen
-laufen im Hintergrund, immer eine zur Zeit. „Diagnose“ fragt beim Klick die GitHub-API
-nach der neuesten Version; sonst verlässt nichts die Maschine.
+| Seite | Inhalt |
+|---|---|
+| Übersicht | Ringe für 5 h, Woche und Kontext („–“ ohne Limit), Routing, Phase/Gate, Übergabe |
+| Budget | Verbrauch pro Stunde, Abgleich mit `/usage`, Limits, Reset und Ampel-Schwellen |
+| Lokal | Routing-Modus, Ollama-Modelle (laden, neu prüfen), Delegation, lokales Review, Modellwahl |
+| Phase | Phase setzen, PLAN.md bestätigen, Gate / nur Build, Blocker, LoopGuard, Schritte |
+| Werkzeuge | Übergabe mit Ziel/nächstem Schritt, Log kürzen, Sub-Agent-Rückgabe prüfen, Status, Bilanz |
+| Einstellungen | Projekt wechseln/einrichten, `init-config`, alle Werte global oder je Projekt, Claude Desktop, Verknüpfung, Diagnose |
+
+Jeder vorhandene Ordner lässt sich öffnen. Ohne `.heimdall/` läuft er im **globalen Modus**: Budget,
+Kontext und Routing funktionieren, im Ordner wird nichts abgelegt; „Einrichten“ schaltet Gate,
+`STATE.md`, Blocker und Delegation frei. Einstellungen schreibt die GUI nur in
+`~/.heimdall/config.toml` bzw. `.heimdall/config.toml` – Kommentare bleiben erhalten, die alte Fassung
+liegt als `config.toml.bak` daneben, ungültige Kombinationen werden gar nicht erst gespeichert. Die
+rechte Spalte zeigt, woher ein Wert stammt; gewinnt eine höhere Ebene (z. B. `pyproject.toml`),
+sagt die GUI das beim Speichern.
+
+**Monitor:** „Als Monitor andocken“ macht daraus ein schmales Fenster am rechten Bildschirmrand,
+das über anderen Fenstern bleibt. Die zuletzt genutzte Ansicht öffnet sich beim nächsten Start
+wieder. „Diagnose und Update“ fragt nur beim Klick die GitHub-API nach der neuesten Version; sonst
+verlässt nichts die Maschine.
 
 Unter Linux und macOS braucht das Extra die Cairo-Header (`libcairo2-dev` bzw. `brew install
 cairo pkg-config`). CLI und MCP-Server kommen ohne Kivy aus.

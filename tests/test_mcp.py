@@ -97,6 +97,9 @@ def test_errors(cfg: HeimdallConfig, tmp_path_factory: pytest.TempPathFactory) -
     assert "task" in _call(cfg, "heimdall_delegate", files=["x"])[0]
     foreign = tmp_path_factory.mktemp("fremd")
     assert "heimdall install" in _call(cfg, "heimdall_gate", project=str(foreign))[0]
+    text, error = _call(cfg, "heimdall_budget", project=str(foreign))  # globaler Modus
+    assert not error and "Ampel" in text and list(foreign.iterdir()) == []
+    assert "kein Ordner" in _call(cfg, "heimdall_status", project=str(foreign / "x"))[0]
     assert "absoluter Pfad" in _call(cfg, "heimdall_gate", project="relativ")[0]
 
 
