@@ -1,6 +1,7 @@
 """`heimdall doctor`: Installation prüfen, Befunde als OK/WARN mit Handlungsempfehlung."""
 
 import json
+import re
 import time
 from enum import StrEnum
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 import duckdb
 from pydantic import BaseModel
 
+from heimdall import __version__
 from heimdall.config import HeimdallConfig, global_dir, load_config
 from heimdall.db import SCHEMA
 from heimdall.initconfig import Fetch, check_model, with_tag
@@ -166,6 +168,38 @@ def check_hooks(root: Path, home: Path | None = None) -> Finding:
     return _ok("hooks", f"alle Hooks eingetragen ({', '.join(sorted(found))})")
 
 
+def plugin_versions(home: Path | None = None) -> list[str]:
+    """Versionen des Heimdall-Plugins in Claude Codes Plugin-Ordner (Cache und Marketplaces)."""
+    base = (home or Path.home()) / ".claude" / "plugins"
+    versions: list[str] = []
+    for path in base.glob("**/.claude-plugin/plugin.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("name") == "heimdall":
+            version = data.get("version")
+            if isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+", version):
+                versions.append(version)
+    return sorted(versions, key=lambda v: tuple(int(x) for x in v.split(".")))
+
+
+def check_plugin_version(home: Path | None = None, current: str = __version__) -> Finding:
+    """Das GUI-Update erneuert den Checkout, nicht die Plugin-Kopie, mit der die Hooks laufen."""
+    versions = plugin_versions(home)
+    if not versions:
+        return _ok("plugin", "kein Claude-Code-Plugin gefunden (Hooks ggf. über settings)")
+    newest = versions[-1]
+    if tuple(int(x) for x in newest.split(".")) < tuple(int(x) for x in current.split(".")):
+        return _warn(
+            "plugin",
+            f"Claude-Code-Plugin {newest} ist älter als Heimdall {current} – Hooks laufen alt",
+            "In Claude Code `/plugin` öffnen, Marketplace „heimdall“ aktualisieren und das Plugin"
+            " aktualisieren; danach Claude Code neu starten",
+        )
+    return _ok("plugin", f"Claude-Code-Plugin {newest}")
+
+
 def _open_read_only(path: Path, retries: int = 10) -> duckdb.DuckDBPyConnection:
     for attempt in range(retries):  # ein Hook-Prozess kann die DB kurz halten
         try:
@@ -250,6 +284,7 @@ def run(root: Path, fetch: Fetch | None = None, home: Path | None = None) -> Doc
         config_finding,
         check_ollama(cfg, fetch),
         check_hooks(cfg.root, home),
+        check_plugin_version(home),
         check_db(cfg),
         check_budget(cfg),
         check_state(cfg),

@@ -39,6 +39,8 @@ from heimdall.settings import Scope, SettingValue
 from heimdall.state import format_tokens, local_label
 
 REFRESH_MS = 2500
+LOCKED = ("os error 5", "os error 32", "Access is denied", "Zugriff verweigert",
+          "being used by another process")  # fmt: skip
 MAX_ACTIVITY = 40
 ROLE_TEXT = {"fast_model": "Logs", "coder_model": "Code", "review_model": "Review"}
 MODEL_STATE = {"READY": ("bereit", "green"), "MISSING": ("fehlt", "yellow"),
@@ -988,6 +990,10 @@ class HeimdallWindow(qf.FluentWindow):
     def notify(self, title: str, text: str, ok: bool) -> None:
         first = text.strip().splitlines()[0] if text.strip() else ("fertig" if ok else "Fehler")
         bar = qf.InfoBar.success if ok else qf.InfoBar.error
+        if not self.isVisible() and not self.monitor.isVisible():
+            if self.tray is not None:  # im Infobereich: Meldung über Windows statt unsichtbar
+                self.tray.showMessage(title, first[:200], icon())
+            return
         target = self if self.isVisible() else self.monitor
         if self._bar is not None:  # nur die neueste Meldung zeigen, nicht stapeln
             with contextlib.suppress(RuntimeError):
@@ -1066,7 +1072,8 @@ class HeimdallWindow(qf.FluentWindow):
 
         def check() -> str:
             found.append(self.adapter.check_update())
-            return found[0].text
+            hint = self.adapter.plugin_hint()  # Plugin-Kopie wird nicht mit aktualisiert
+            return found[0].text + (f"\n{hint}" if hint else "")
 
         self.run_action("Updates", check, lambda _: self._show_update(found[0], None))
 
@@ -1113,9 +1120,19 @@ class HeimdallWindow(qf.FluentWindow):
         if result is None:
             return
         ok = result.get("ok") is True
+        log = str(result.get("log", ""))
         text = (f"Aktualisiert von {result.get('from')} auf {__version__}" if ok
                 else "Update fehlgeschlagen – Details unter Aktivität")  # fmt: skip
-        self.log("Update", f"{text}\n\n{result.get('log', '')}", ok)
+        if not ok and any(m in log for m in LOCKED):
+            text += (". Eine Datei war gesperrt: Claude Desktop (MCP-Server) und laufende "
+                     "Heimdall-Fenster schließen, dann erneut aktualisieren")  # fmt: skip
+        self.log("Update", f"{text}\n\n{log}", ok)
+        if ok:
+            self.runner.submit(self.adapter.plugin_hint, self._show_plugin_hint)
+
+    def _show_plugin_hint(self, hint: str | None, error: Exception | None) -> None:
+        if error is None and hint:
+            self.log("Claude-Code-Plugin", hint, False)
 
     def do_calibrate(self) -> None:
         values = (self.used_5h.text(), self.used_week.text())
