@@ -2,6 +2,21 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach SemVer.
 
+## [1.5.0] – 2026-12-16
+
+### Neu
+
+- **Updates aus der GUI:** Einstellungen → Updates prüft bei GitHub (beim Start automatisch,
+  abschaltbar) und meldet neue Versionen im Fenster und im Infobereich. „Jetzt aktualisieren“
+  schließt Heimdall, aktualisiert im Hintergrund (`git pull --ff-only` + `uv sync --extra gui` im
+  Git-Checkout, `uv tool install --force …` als uv-Tool) und startet neu; das Protokoll steht danach
+  unter Aktivität.
+
+### Behoben
+
+- Die Update-Prüfung fragte nach GitHub-Releases, die es nicht gab, und meldete deshalb nie ein
+  Update. Sie vergleicht jetzt mit dem Stand auf `main` (Checkout: neue Commits, uv-Tool: Version).
+
 ## [1.4.0] – 2026-12-16
 
 ### Geändert

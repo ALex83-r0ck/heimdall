@@ -31,7 +31,7 @@ with contextlib.redirect_stdout(io.StringIO()):  # die Bibliothek wirbt beim Imp
     import qfluentwidgets as qf
 from qfluentwidgets import FluentIcon as FIF
 
-from heimdall import __version__
+from heimdall import __version__, updater
 from heimdall.gui import projects, theme
 from heimdall.gui.state_adapter import DashboardSnapshot, Gauge, StateAdapter
 from heimdall.models import RoutingMode
@@ -333,7 +333,9 @@ class Dialog(qf.MessageBoxBase):
 
 
 class HeimdallWindow(qf.FluentWindow):
-    def __init__(self, adapter: StateAdapter, *, tray: bool = True) -> None:
+    def __init__(
+        self, adapter: StateAdapter, *, tray: bool = True, check_updates: bool = False
+    ) -> None:
         super().__init__()
         self.adapter = adapter
         self.runner = Runner()
@@ -362,6 +364,11 @@ class HeimdallWindow(qf.FluentWindow):
         if self.adapter.root is None:
             QTimer.singleShot(300, self.open_project_dialog)
         self.refresh()
+        self.update_info: updater.UpdateInfo | None = None
+        self.update_bar: Any = None
+        QTimer.singleShot(800, self._report_last_update)
+        if check_updates:
+            QTimer.singleShot(2500, lambda: self.do_check_update(quiet=True))
 
     # --- Aufbau -------------------------------------------------------------------------
 
@@ -686,14 +693,30 @@ class HeimdallWindow(qf.FluentWindow):
             theme_switch.addItem(key, label, onClick=lambda _=False, k=key: self._set_theme(k))
         theme_switch.setCurrentItem(projects.theme())
         look.row(qf.BodyLabel("Farbschema"), theme_switch, stretch=True)
+        updates = page.card("Updates")
+        self.update_label = updates.text(f"Heimdall {__version__}", caption=False)
+        updates.text("„Jetzt aktualisieren“ schließt Heimdall, holt den neuen Stand (git pull + "
+                     "uv sync bzw. uv tool install) und startet von selbst neu. Geprüft wird nur "
+                     "bei GitHub – es verlassen keine Projektdaten die Maschine.")  # fmt: skip
+        self.auto_update = qf.CheckBox("Beim Start nach Updates suchen")
+        self.auto_update.setChecked(projects.update_check())
+        self.auto_update.toggled.connect(projects.set_update_check)
+        self.update_button = self._btn("settings", "Jetzt aktualisieren", FIF.DOWNLOAD,
+                                       self.confirm_update, primary=True)  # fmt: skip
+        self.update_button.setEnabled(False)
+        updates.row(
+            self._btn("settings", "Nach Updates suchen", FIF.SYNC, self.do_check_update),
+            self.update_button,
+            self.auto_update,
+            stretch=True,
+        )
         integ = page.card("Integration")
         integ.row(
             self._btn("settings", "In Claude Desktop eintragen", FIF.APPLICATION, self.do_desktop),
             self._btn("settings", "Desktop-Verknüpfung", FIF.LINK, self.do_shortcut),
-            self._btn("settings", "Diagnose und Update", FIF.UPDATE, self.do_doctor),
+            self._btn("settings", "Diagnose", FIF.HEART, self.do_doctor),
             stretch=True,
         )
-        integ.text(f"Heimdall v{__version__}")
 
     def _build_tray(self) -> QSystemTrayIcon:
         tray = QSystemTrayIcon(icon(), self)
@@ -1033,6 +1056,67 @@ class HeimdallWindow(qf.FluentWindow):
     def do_doctor(self) -> None:
         self.run_action("Diagnose", self.adapter.doctor_and_update)
 
+    # --- Updates ------------------------------------------------------------------------
+
+    def do_check_update(self, quiet: bool = False) -> None:
+        if quiet:  # Start-Prüfung: still im Hintergrund, nur bei Fund eine Meldung
+            self.runner.submit(self.adapter.check_update, self._show_update)
+            return
+        found: list[updater.UpdateInfo] = []
+
+        def check() -> str:
+            found.append(self.adapter.check_update())
+            return found[0].text
+
+        self.run_action("Updates", check, lambda _: self._show_update(found[0], None))
+
+    def _show_update(self, info: updater.UpdateInfo | None, error: Exception | None) -> None:
+        if error is not None or info is None:
+            return
+        self.update_info = info
+        self.update_label.setText(info.text)
+        self.update_button.setEnabled(info.available)
+        if not info.available or self.update_bar is not None:
+            return
+        target = self if self.isVisible() else self.monitor
+        bar = qf.InfoBar(qf.InfoBarIcon.INFORMATION, "Update verfügbar", info.text, duration=-1,
+                         position=qf.InfoBarPosition.BOTTOM_RIGHT, parent=target)  # fmt: skip
+        button = qf.PrimaryPushButton(FIF.DOWNLOAD, "Jetzt aktualisieren")
+        button.clicked.connect(lambda _=False: self.confirm_update())
+        bar.addWidget(button)
+        bar.show()  # erst jetzt: die Breite muss den Knopf schon enthalten
+        bar.closedSignal.connect(lambda: setattr(self, "update_bar", None))
+        self.update_bar = bar
+        if self.tray is not None:
+            self.tray.showMessage("Heimdall-Update verfügbar", info.text, icon())
+
+    def confirm_update(self) -> None:
+        info = self.update_info
+        if info is None or not info.available:
+            self.notify("Updates", "Kein Update bekannt – erst „Nach Updates suchen“", False)
+            return
+        self.ask("Jetzt aktualisieren?",
+                 f"{info.text}. Heimdall schließt sich, aktualisiert sich (etwa eine Minute) und "
+                 "startet danach von selbst neu. Laufende Claude-Code-Sessions sind nicht "
+                 "betroffen.", "Aktualisieren", lambda _f, _c: self._run_update(info))  # fmt: skip
+
+    def _run_update(self, info: updater.UpdateInfo) -> None:
+        try:
+            self.adapter.start_update(info)
+        except (OSError, ValueError) as exc:
+            self.log("Update", str(exc), False)
+            return
+        self.quit_app()
+
+    def _report_last_update(self) -> None:
+        result = updater.take_result()
+        if result is None:
+            return
+        ok = result.get("ok") is True
+        text = (f"Aktualisiert von {result.get('from')} auf {__version__}" if ok
+                else "Update fehlgeschlagen – Details unter Aktivität")  # fmt: skip
+        self.log("Update", f"{text}\n\n{result.get('log', '')}", ok)
+
     def do_calibrate(self) -> None:
         values = (self.used_5h.text(), self.used_week.text())
         self.run_action("Abgleich", lambda: self.adapter.set_budget(*values),
@@ -1298,7 +1382,7 @@ def create_app() -> QApplication:
 
 def run_app(adapter: StateAdapter) -> None:
     app = create_app()
-    window = HeimdallWindow(adapter)
+    window = HeimdallWindow(adapter, check_updates=projects.update_check())
     if projects.compact():
         window.set_compact(True, save=False)
     else:
